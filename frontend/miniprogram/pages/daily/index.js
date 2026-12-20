@@ -1,6 +1,17 @@
 const fullWeekText = ["星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六"]
 const monthWeekdays = ["一", "二", "三", "四", "五", "六", "日"]
 const api = require("../../services/api")
+const mealEditor = require("./meal")
+const mealTypes = ["breakfast", "lunch", "dinner", "extra"]
+const nutrients = [
+  { key: "calories", label: "热量", unit: "kcal" },
+  { key: "sugar", label: "总糖", unit: "g" },
+  { key: "fat", label: "脂肪", unit: "g" },
+  { key: "salt", label: "盐", unit: "g" },
+  { key: "carbs_g", label: "碳水化合物", unit: "g" },
+  { key: "protein_g", label: "蛋白质", unit: "g" },
+  { key: "fiber_g", label: "膳食纤维", unit: "g" }
+]
 const echarts = require("../../ec-canvas/echarts")
 
 let trendChart = null
@@ -99,7 +110,7 @@ function mapForms(vitals = {}) {
   ]
 }
 
-// The daily summary treats omissions as zero. Only food details distinguish the two.
+// Keep manual zero distinct from missing data, including in individual meal summaries.
 function nutrient(foods, key) {
   let sum = 0, known = 0
   for (const food of foods) {
@@ -113,44 +124,88 @@ function nutrient(foods, key) {
   if (!known) return { value: "待补", complete: false }
   const complete = known === foods.length
   const unit = key === "calories" ? "kcal" : "g"
-  const amount = sum > 0 && sum < 0.01 ? "<0.01" : Number(sum.toFixed(2))
+  const amount = sum > 0 && sum < 0.0001 ? "<0.0001" : Number(sum.toFixed(4))
   return { sum, complete, value: `${complete ? "" : "已知小计 "}${amount} ${unit}` }
 }
 
-function mapNutrition(meals = []) {
+function nutritionPatch(meals = []) {
   const foods = []
   for (const meal of meals) {
     if (meal.foods?.length) foods.push(...meal.foods)
     else foods.push(null)
   }
-  return [
-    ["calories", "热量", 0.05, Infinity],
-    ["sugar", "糖分", 2, 50],
-    ["fat", "脂肪", 1.6, 60],
-    ["salt", "盐分", 18, 5]
-  ].map(([key, label, scale, limit]) => {
-    const { sum, complete, value } = nutrient(foods, key)
-    const progress = complete ? Math.min(Math.round(sum * scale), 100) : null
-    return { label, value, complete, progress, warn: complete && sum > limit,
-      progressStyle: complete ? `width: ${progress}%;` : "" }
+  const rows = nutrients.map(({ key, label }) => {
+    const { complete, value } = nutrient(foods, key)
+    const estimated = foods.some(food => food?.estimate?.filled?.includes(key) && food[key] != null)
+    return { label, value, complete, estimated }
   })
+  return { "records.nutrition": rows.slice(0, 4), "records.macros": rows.slice(4) }
+}
+
+// Treat inconsistent historical snapshots as unresolved, preserving explicit entries.
+function historyFood(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { name: "", amount: "" }
+  const food = { ...raw }
+  if (food.name != null && typeof food.name !== "string") food.name = ""
+  if (food.amount != null && typeof food.amount !== "string") food.amount = ""
+  const info = food.estimate
+  if (!info) return food
+  const filled = Array.isArray(info.filled) ? info.filled : [info.filled]
+  const missing = Array.isArray(info.missing) ? info.missing : []
+  const uncertain = info.method === "fuzzy" || info.status === "ambiguous"
+  const manual = food.manual_only === true || info.status === "manual" || info.method === "manual"
+  const hasAmount = !!food.amount?.trim() && Number.isFinite(info.grams) && info.grams > 0
+  const trusted = !manual && info.status === "matched" && hasAmount &&
+    ["exact", "alias", "selected"].includes(info.method) && (info.method !== "selected" || !!food.food_id)
+  const valid = []
+  for (const { key } of nutrients) {
+    if (!filled.includes(key)) continue
+    if (trusted && Number.isFinite(food[key]) && food[key] >= 0 && !missing.includes(key)) valid.push(key)
+    else delete food[key]
+  }
+  if (trusted) {
+    food.estimate = { ...info, filled: filled.filter(key => valid.includes(key)) }
+    return food
+  }
+  const needsAmount = info.status === "need_amount" || (info.status === "matched" && !hasAmount)
+  const status = manual ? "manual" : uncertain ? "ambiguous" : needsAmount ? "need_amount" : "unknown"
+  if (status !== "need_amount") delete food.food_id
+  food.estimate = { status, method: manual ? "manual" : uncertain ? "fuzzy" : "none",
+    filled: [], grams: null, message: info.message || "" }
+  return food
+}
+
+function barHeight(raw, scale) {
+  if (typeof raw !== "number" && !(typeof raw === "string" && raw.trim())) return null
+  const value = Number(raw)
+  return Number.isFinite(value) && value >= 0 ? Math.round(value * scale) : null
+}
+
+function foodHistory(food, index) {
+  const info = food.estimate
+  const estimated = nutrients.filter(n => info?.filled?.includes(n.key)).map(n => n.label)
+  const status = { ambiguous: "未选定", unknown: "未匹配", need_amount: "份量待补", manual: "手动" }
+  return {
+    index, title: [food.name, food.amount].filter(Boolean).join(" · ") || "明细待补",
+    badge: estimated.length ? "含估算" : status[info?.status] || "已记录",
+    note: [info?.label, info?.source, info?.grams != null && `${info.grams} g`, info?.portion_note,
+      estimated.length && `估算项：${estimated.join("、")}`, info?.message].filter(Boolean).join(" · ")
+  }
 }
 
 function mapMeals(meals = []) {
   return meals.map((meal) => {
     const foods = meal.foods || []
-    const calories = nutrient(foods, "calories").value
-
+    const totals = nutrients.map(({ key, label }) => ({ label, value: nutrient(foods, key).value }))
+    const [calories, sugar, , salt] = totals
     return {
       id: meal.id,
       mealType: meal.meal_type,
       firstFood: foods[0] || {}, otherFoods: foods.slice(1),
       name: meal.meal_name,
-      text: foods.map((food) => `${food.name}${food.amount ? ` ${food.amount}` : ""}`).join("、") || "暂无食物明细",
-      calories: calories === "待补" ? "热量待补" : calories,
-      sugar: nutrient(foods, "sugar").value,
-      salt: nutrient(foods, "salt").value,
-      tag: "已记录"
+      history: foods.map(foodHistory), totals,
+      calories: calories.value === "待补" ? "热量待补" : calories.value,
+      sugar: sugar.value, salt: salt.value
     }
   })
 }
@@ -214,8 +269,9 @@ let todayText = chinaDay()
 const calendarMeta = getCalendarMeta(todayText)
 const emptyVitals = () => ({ systolic_pressure: "", diastolic_pressure: "", fasting_glucose: "", postprandial_glucose: "", weight_kg: "" })
 
-Page({
-  data: {
+function initialDailyData() {
+  return {
+    consentState: "checking",
     currentRecordId: null,
     canCreateRecord: false,
     isCreatingRecord: false,
@@ -245,7 +301,7 @@ Page({
       mood: "平稳",
       note: ""
     },
-    showMealForm: false,
+    showMealForm: false, savingMeal: false, nutrients,
     mealTypeNames: ["早餐", "午餐", "晚餐", "加餐"],
     vitalForm: {
       systolic_pressure: "",
@@ -254,17 +310,7 @@ Page({
       postprandial_glucose: "",
       weight_kg: ""
     },
-    mealForm: {
-      editingId: null,
-      meal_type: "breakfast",
-      meal_name: "早餐",
-      food_name: "",
-      amount: "",
-      calories: "",
-      sugar: "",
-      fat: "",
-      salt: ""
-    },
+    mealForm: { foods: [] },
     monthWeekdays, monthCalendar: [], monthSummary: [],
     predictionNote: "正在读取预测数据",
     panels: [
@@ -274,7 +320,7 @@ Page({
       { key: "report", name: "报告" }
     ],
     records: {
-      vitals: [], meals: [], tasks: [], reports: [], summaryCards: [], nutrition: [],
+      vitals: [], meals: [], tasks: [], reports: [], summaryCards: [], nutrition: [], macros: [],
       uploadOptionsVisible: false,
       hasReportFile: false,
       isRecognizing: false,
@@ -291,21 +337,61 @@ Page({
       },
       uploadHistory: [], predictionList: [], alerts: []
     }
-  },
+  }
+}
+
+Page({
+  data: initialDailyData(),
   openMonitoring() {
     const date = this.data.selectedDate
     wx.navigateTo({url: "/pages/monitoring/index?date=" + (date > chinaDay() ? chinaDay() : date)})
   },
   onLoad() {
-    this.refreshDay()
-    this.loadReportHistory()
+    this.firstLoad = true
+    this.unsubscribeConsent = api.onConsentLost(() => this.clearHealthView())
   },
-  onShow() {
+  clearHealthView() {
+    this.consentCheck = null
+    this.clearFoodTasks()
     clearTimeout(this.midnightTimer)
+    clearTimeout(this.ocrTimer)
+    this.disposeChart()
+    for (const seq of ["recordSequence", "mealSeq", "calendarSeq", "forecastSeq", "trendRequestSequence", "reportSeq"]) {
+      this[seq] = (this[seq] || 0) + 1
+    }
+    this.originalIndicators = null
+    this.noteDirty = false
+    this.firstLoad = true
+    this.setData({ ...initialDailyData(), consentState: "revoked", mealStatus: "" })
+  },
+  async onShow() {
+    clearTimeout(this.midnightTimer)
+    const check = this.consentCheck = {}
+    this.setData({ consentState: "checking" })
+    try {
+      const response = await api.getConsents()
+      if (this.consentCheck !== check) return
+      if (response.code !== 0 || typeof response.data?.required_complete !== "boolean") throw new Error()
+      if (!response.data.required_complete) return api.requireConsent()
+    } catch (_) {
+      if (this.consentCheck === check) this.setData({ consentState: "error" })
+      return
+    }
+    this.setData({ consentState: "ready" }, () => {
+      if (this.consentCheck === check && this.data.activePanel === "trend") this.initTrendChart()
+    })
+    if (this.firstLoad) {
+      this.firstLoad = false
+      this.refreshDay()
+      this.loadReportHistory()
+    }
     const resume = this.refreshCalendarOnShow && this.data.todayText === chinaDay()
     this.refreshCalendarOnShow = false
     this.checkDay()
-    // Other pages can change calendar marks. Reloading the diary would discard edits.
+    this.data.mealForm.foods.forEach((row, i) => {
+      if (row.pending) this.resolveFood(i)
+    })
+    // Calendar marks may change elsewhere. Preserve drafts on a verified return.
     if (resume) return this.loadCalendarMarks(this.data.showCalendarModal && this.calendarMonth || this.data.selectedDate)
   },
   checkDay() {
@@ -314,7 +400,7 @@ Page({
         this.midnightTimer = setTimeout(() => this.checkDay(), 500)
         return
       }
-      if (this.noteDirty || this.data.isSavingNote) {
+      if (this.noteDirty || this.data.isSavingNote || this.data.showMealForm) {
         // Keep the draft attached to its original record across Beijing midnight.
         todayText = chinaDay()
         this.setData({ todayText, calendarLunar: getCalendarMeta(this.data.selectedDate).lunar })
@@ -327,8 +413,18 @@ Page({
     this.midnightTimer = setTimeout(() => this.checkDay(), delay + 100)
   },
   onHide() {
+    this.consentCheck = null
     this.refreshCalendarOnShow = true
     clearTimeout(this.midnightTimer)
+    this.clearFoodTasks()
+    this.disposeChart()
+    this.setData({ consentState: "checking", chartReady: false })
+  },
+  disposeChart() {
+    if (trendChart) {
+      trendChart.dispose()
+      trendChart = null
+    }
   },
   refreshDay() {
     todayText = chinaDay()
@@ -341,7 +437,7 @@ Page({
     this.initTrendChart()
   },
   initTrendChart() {
-    if (this.data.activePanel !== "trend" || trendChart) return
+    if (this.data.consentState !== "ready" || this.data.activePanel !== "trend" || trendChart) return
     const component = this.selectComponent("#vitals-trend-chart")
     if (!component) return
     component.init((canvas, width, height, dpr) => {
@@ -381,7 +477,10 @@ Page({
   retryRecord() { this.loadDailyRecord(this.data.selectedDate) },
   applyDailyPayload(payload) {
     const record = payload.record || {}
-    if (record.id !== this.data.currentRecordId) this.noteDirty = false
+    if (record.id !== this.data.currentRecordId) {
+      this.noteDirty = false
+      this.cancelMealEdit()
+    }
     const vitals = payload.vitals || {}
     this.untouchedDemo = new Set(vitals.demo_fields || [])
     const tasks = payload.tasks || []
@@ -417,7 +516,7 @@ Page({
         weight_kg: String(vitals.weight_kg || "")
       },
       "records.meals": [],
-      "records.nutrition": mapNutrition(),
+      ...nutritionPatch(),
       "records.tasks": tasks.map((task) => ({
         id: task.id,
         name: task.task_name,
@@ -441,6 +540,7 @@ Page({
     }
   },
   applyNoRecord(date) {
+    this.cancelMealEdit()
     this.noteDirty = false
     const meta = getCalendarMeta(date)
     this.setData({
@@ -454,22 +554,25 @@ Page({
       "records.vitals": mapVitals({}),
       "records.forms": mapForms({}),
       "records.meals": [],
-      "records.nutrition": mapNutrition(),
+      ...nutritionPatch(),
       "records.tasks": [],
       "records.alerts": [{ id: "no-record", title: "暂无记录", content: "这一天还没有记录，历史日期不会自动套用最新待办模板。", riskLevel: "low", isRead: true }]
     })
   },
   loadMeals(recordId) {
     const seq = this.mealSeq = (this.mealSeq || 0) + 1
-    this.setData({ "records.nutrition": [], "records.meals": [], mealStatus: "正在读取饮食记录…" })
+    this.setData({ "records.nutrition": [], "records.macros": [], "records.meals": [], mealStatus: "正在读取饮食记录…" })
     return api.getMeals(recordId).then((response) => {
       if (seq !== this.mealSeq || recordId !== this.data.currentRecordId) return
       if (response.code !== 0 || !Array.isArray(response.data?.meals)) throw new Error("饮食读取失败")
 
+      const meals = response.data.meals.map(meal => ({
+        ...meal, foods: Array.isArray(meal?.foods) ? meal.foods.map(historyFood) : []
+      }))
       this.setData({
         mealStatus: "",
-        "records.meals": mapMeals(response.data.meals),
-        "records.nutrition": mapNutrition(response.data.meals)
+        "records.meals": mapMeals(meals),
+        ...nutritionPatch(meals)
       })
     }).catch(() => {
       if (seq !== this.mealSeq || recordId !== this.data.currentRecordId) return
@@ -525,14 +628,16 @@ Page({
 
       const points = Array.isArray(response.data && response.data.points) ? response.data.points : []
 
+      const bars = points.map(item => ({
+        day: item.date === todayText ? "今日" : shortDate(item.date),
+        bp: barHeight(item.systolic_pressure, 0.8),
+        sugar: barHeight(item.fasting_glucose, 16)
+      }))
+      const hasBars = bars.some(b => b.bp !== null || b.sugar !== null)
+      const hasOther = points.some(p => p.diastolic_pressure || p.postprandial_glucose)
       this.setData({
-        trendRange: range,
-        trendPoints: points.some(p => p.systolic_pressure || p.diastolic_pressure || p.fasting_glucose || p.postprandial_glucose) ? points : [],
-        "records.trendBars": points.map((item) => ({
-          day: item.date === todayText ? "今日" : shortDate(item.date),
-          bp: Math.max(0, Math.round(Number(item.systolic_pressure || 0) * 0.8)),
-          sugar: Math.max(0, Math.round(Number(item.fasting_glucose || 0) * 16))
-        }))
+        trendRange: range, trendPoints: hasBars || hasOther ? points : [],
+        "records.trendBars": bars, "records.hasTrendBars": hasBars
       }, () => this.renderTrendChart())
     }).catch((error) => {
       if (requestSequence !== this.trendRequestSequence) return
@@ -709,10 +814,16 @@ Page({
         success: ({ confirm }) => { if (confirm) { this.setData({ taskDirty: false }); this.applySelectedDate(date) } } })
       return
     }
+    if (this.data.showMealForm && this.data.mealForm.foods.some(row => row.name || row.amount || Object.values(row.manual).some(Boolean))) {
+      wx.showModal({ title: "餐食尚未保存", content: "切换日期将放弃正在编辑的餐食。", confirmText: "放弃修改",
+        success: ({ confirm }) => { if (confirm) { this.cancelMealEdit(); this.applySelectedDate(date) } } })
+      return
+    }
     const meta = getCalendarMeta(date)
+    this.cancelMealEdit()
     this.setData({ selectedDate: date, showCalendarModal: false, calendarTitle: meta.title,
-      calendarLunar: meta.lunar, showMealForm: false, completionRate: 0, currentRecordId: null,
-      vitalForm: emptyVitals(), "records.meals": [], "records.nutrition": [], monthSummary: [] })
+      calendarLunar: meta.lunar, completionRate: 0, currentRecordId: null,
+      vitalForm: emptyVitals(), "records.meals": [], "records.nutrition": [], "records.macros": [], monthSummary: [] })
     this.loadDailyRecord(date)
   },
   createSelectedRecord() {
@@ -749,10 +860,7 @@ Page({
     const nextPanel = event.currentTarget.dataset.panel
     if (nextPanel === this.data.activePanel) return
 
-    if (trendChart) {
-      trendChart.dispose()
-      trendChart = null
-    }
+    this.disposeChart()
 
     this.setData({
       activePanel: nextPanel,
@@ -827,89 +935,203 @@ Page({
     }).catch((error) => wx.showToast({ title: error.message || "操作失败", icon: "none" }))
   },
   toggleMealForm() {
-    const nextVisible = !this.data.showMealForm
-    this.setData({
-      showMealForm: nextVisible,
-      mealForm: nextVisible ? { editingId: null, meal_type: "breakfast", meal_name: "早餐", food_name: "", amount: "", calories: "", sugar: "", fat: "", salt: "" } : this.data.mealForm
+    if (this.data.showMealForm) this.cancelMealEdit()
+    else this.openMealForm()
+  },
+  newFood(food) {
+    this.foodUid = (this.foodUid || 0) + 1
+    return mealEditor.draft(this.foodUid, nutrients, food)
+  },
+  openMealForm(meal) {
+    if (!this.data.currentRecordId || this.data.savingMeal) return
+    this.clearFoodTasks()
+    const type = meal ? meal.mealType || "extra" : "breakfast"
+    const foods = meal ? [meal.firstFood, ...meal.otherFoods].map(food => this.newFood(food)) : [this.newFood()]
+    const typeIndex = mealTypes.indexOf(type)
+    const mealForm = {
+      editingId: meal?.id || null, meal_type: type, typeIndex,
+      meal_name: meal?.name || this.data.mealTypeNames[typeIndex], foods
+    }
+    this.setData({ showMealForm: true, mealForm }, () => {
+      wx.pageScrollTo?.({ selector: "#meal-editor", duration: 200 })
     })
-  },
-  editMealField(event) {
-    const field = event.currentTarget.dataset.field
-    this.setData({ [`mealForm.${field}`]: event.detail.value })
-  },
-  chooseMealType(event) {
-    const types = ["breakfast", "lunch", "dinner", "extra"]
-    const names = ["早餐", "午餐", "晚餐", "加餐"]
-    const index = Number(event.detail.value)
-    this.setData({ "mealForm.meal_type": types[index], "mealForm.meal_name": names[index] })
-  },
-  saveMeal() {
-    if (this.data.savingMeal) return
-    const form = this.data.mealForm
-    if (!this.data.currentRecordId || !form.food_name.trim()) {
-      wx.showToast({ title: "请输入食物名称", icon: "none" })
-      return
-    }
-    const payload = {
-      meal_type: form.meal_type,
-      meal_name: form.meal_name,
-      foods: [{
-        name: form.food_name.trim(),
-        amount: form.amount.trim(),
-        ...["calories","fat","sugar","salt","protein_g","carbs_g","fiber_g"].reduce((values,key) => {
-          if (form[key] != null && String(form[key]).trim() !== "") values[key] = Number(form[key])
-          return values
-        },{})
-      }, ...(form.otherFoods || [])]
-    }
-    this.setData({ savingMeal: true })
-    const requestTask = form.editingId
-      ? api.updateMeal(form.editingId, payload)
-      : api.addMeal(this.data.currentRecordId, payload)
-    requestTask.then((response) => {
-      if (response.code !== 0) throw new Error(response.message)
-      this.setData({
-        showMealForm: false,
-        mealForm: { editingId: null, meal_type: "breakfast", meal_name: "早餐", food_name: "", amount: "", calories: "", sugar: "", fat: "", salt: "" }
-      })
-      this.loadMeals(this.data.currentRecordId)
-      wx.showToast({ title: form.editingId ? "饮食已更新" : "饮食已保存", icon: "success" })
-    }).catch((error) => wx.showToast({ title: error.message || "保存失败", icon: "none" }))
-      .finally(() => this.setData({ savingMeal: false }))
+    foods.forEach((row, index) => {
+      if (row.result?.uncertain || (!row.result && row.name && !row.manualOnly)) this.resolveFood(index)
+    })
   },
   editMeal(event) {
-    const mealId = Number(event.currentTarget.dataset.id)
-    const meal = this.data.records.meals.find((item) => item.id === mealId)
-    if (!meal) return
-    const food = meal.firstFood || {}
-    this.setData({
-      showMealForm: true,
-      mealForm: {
-        editingId: meal.id, otherFoods: meal.otherFoods,
-        meal_type: meal.mealType || "extra",
-        meal_name: meal.name,
-        food_name: food.name || "",
-        amount: food.amount || "",
-        ...["calories","fat","sugar","salt","protein_g","carbs_g","fiber_g"].reduce((values,key) => {
-          values[key] = food[key] == null ? "" : String(food[key])
-          return values
-        },{})
-      }
-    })
+    const meal = this.data.records.meals.find(item => item.id === Number(event.currentTarget.dataset.id))
+    if (!meal || this.data.savingMeal) return
+    if (this.data.showMealForm && this.data.mealForm.foods.some(row => row.name || row.amount || Object.values(row.manual).some(Boolean))) {
+      wx.showModal({ title: "餐食尚未保存", content: "切换到另一餐将放弃正在编辑的内容。", confirmText: "放弃修改",
+        success: ({ confirm }) => { if (confirm) this.openMealForm(meal) } })
+      return
+    }
+    this.openMealForm(meal)
   },
   cancelMealEdit() {
-    this.setData({ showMealForm: false, "mealForm.editingId": null })
+    this.clearFoodTasks()
+    if (this.data.showMealForm) this.setData({ showMealForm: false, mealForm: { foods: [] } })
+  },
+  chooseMealType(event) {
+    if (this.data.savingMeal) return
+    const i = Number(event.detail.value)
+    this.setData({ "mealForm.typeIndex": i, "mealForm.meal_type": mealTypes[i],
+      "mealForm.meal_name": this.data.mealTypeNames[i] })
+  },
+  addFood() {
+    if (this.data.savingMeal || this.data.mealForm.foods.length >= 50) return
+    const row = this.newFood()
+    this.setData({ "mealForm.foods": [...this.data.mealForm.foods, row] }, () => {
+      wx.pageScrollTo?.({ selector: `#food-${row.uid}`, duration: 200 })
+    })
+  },
+  removeFood(event) {
+    const foods = this.data.mealForm.foods
+    if (this.data.savingMeal || foods.length <= 1) return
+    const uid = Number(event.currentTarget.dataset.uid)
+    this.stopFoodTask(uid)
+    this.setData({ "mealForm.foods": foods.filter(row => row.uid !== uid) })
+  },
+  foodIndex(uid) {
+    return this.data.mealForm.foods.findIndex(row => row.uid === Number(uid))
+  },
+  patchFood(index, changes) {
+    const patch = {}
+    for (const field of Object.keys(changes)) patch[`mealForm.foods[${index}].${field}`] = changes[field]
+    this.setData(patch)
+  },
+  editMealField(event) {
+    const { uid, field } = event.currentTarget.dataset
+    const index = this.foodIndex(uid)
+    if (index < 0 || this.data.savingMeal) return
+    const row = this.data.mealForm.foods[index]
+    const value = event.detail.value
+    if (field === "name" || field === "amount") {
+      if (row[field] === value) return
+      const changes = { [field]: value }
+      if (field === "name") changes.foodId = ""
+      this.patchFood(index, changes)
+      this.resolveFood(index)
+    } else if (nutrients.some(n => n.key === field)) {
+      this.patchFood(index, { [`manual.${field}`]: value })
+      // An override loaded from history can hide a value we never received.
+      if (!value && !row.manualOnly && !row.result?.auto[field]) this.resolveFood(index)
+    }
+  },
+  toggleFoodManual(event) {
+    const index = this.foodIndex(event.currentTarget.dataset.uid)
+    if (index < 0 || this.data.savingMeal) return
+    this.patchFood(index, { manualOnly: event.detail.value, foodId: "" })
+    this.resolveFood(index)
+  },
+  selectFood(event) {
+    const { uid, id } = event.currentTarget.dataset
+    const index = this.foodIndex(uid)
+    const row = this.data.mealForm.foods[index]
+    if (this.data.savingMeal || !row?.result?.options.some(option => option.id === id)) return
+    this.patchFood(index, { foodId: id })
+    this.resolveFood(index, 0)
+  },
+  clearFoodSelection(event) {
+    const index = this.foodIndex(event.currentTarget.dataset.uid)
+    if (index < 0 || this.data.savingMeal) return
+    this.patchFood(index, { foodId: "" })
+    this.resolveFood(index, 0)
+  },
+  retryFood(event) {
+    const index = this.foodIndex(event.currentTarget.dataset.uid)
+    if (index >= 0 && !this.data.savingMeal) this.resolveFood(index, 0)
+  },
+  stopFoodTask(uid) {
+    const task = this.foodTasks?.[uid]
+    if (task) {
+      clearTimeout(task.timer)
+      delete this.foodTasks[uid]
+    }
+  },
+  clearFoodTasks() {
+    for (const uid of Object.keys(this.foodTasks || {})) this.stopFoodTask(uid)
+  },
+  resolveFood(index, delay = 320) {
+    const row = this.data.mealForm.foods[index]
+    const uid = row.uid
+    this.stopFoodTask(uid)
+    const pending = !!row.name.trim() && !row.manualOnly
+    this.patchFood(index, { result: null, pending, error: "" })
+    if (!pending) return
+    if (!this.foodTasks) this.foodTasks = {}
+    const task = this.foodTasks[uid] = {}
+    // A sibling can disappear during a request. Track the row and its latest task separately.
+    task.timer = setTimeout(async () => {
+      if (this.foodTasks[uid] !== task) return
+      let patch
+      try {
+        const data = mealEditor.payload(this.data.mealForm.foods[this.foodIndex(uid)], nutrients)
+        const response = await api.request("/nutrition/resolve", { method: "POST", data })
+        if (response?.code !== 0) throw new Error(response?.message || "估算失败")
+        const { food, candidates } = response.data || {}
+        const result = mealEditor.preview(food, candidates, nutrients, data.amount)
+        patch = { result, pending: false }
+        if (result.uncertain || food.estimate.status === "unknown") patch.foodId = ""
+      } catch (error) {
+        patch = { pending: false, error: error.message || "暂时无法估算" }
+      }
+      if (this.foodTasks[uid] !== task) return
+      delete this.foodTasks[uid]
+      const currentIndex = this.foodIndex(uid)
+      if (currentIndex >= 0) this.patchFood(currentIndex, patch)
+    }, delay)
+  },
+  async saveMeal() {
+    const { savingMeal, currentRecordId, mealForm: form } = this.data
+    if (savingMeal || !currentRecordId || !form.foods.length) return
+    const foods = []
+    for (const row of form.foods) {
+      try {
+        foods.push(mealEditor.payload(row, nutrients))
+      } catch (error) {
+        wx.pageScrollTo?.({ selector: `#food-${row.uid}`, duration: 200 })
+        wx.showToast({ title: `食物 ${foods.length + 1}：${error.message}`, icon: "none" })
+        return
+      }
+    }
+    const payload = { meal_type: form.meal_type, meal_name: form.meal_name, foods }
+    this.setData({ savingMeal: true })
+    try {
+      const response = form.editingId
+        ? await api.updateMeal(form.editingId, payload)
+        : await api.addMeal(currentRecordId, payload)
+      if (response.code !== 0) throw new Error(response.message)
+      if (this.disposed || currentRecordId !== this.data.currentRecordId) return
+      this.cancelMealEdit()
+      this.loadMeals(currentRecordId)
+      wx.showToast({ title: form.editingId ? "饮食已更新" : "饮食已保存", icon: "success" })
+    } catch (error) {
+      if (!this.disposed) wx.showToast({ title: error.message || "保存失败", icon: "none" })
+    } finally {
+      if (!this.disposed) this.setData({ savingMeal: false })
+    }
   },
   deleteMeal(event) {
     const mealId = Number(event.currentTarget.dataset.id)
+    const recordId = this.data.currentRecordId
+    if (!recordId || this.data.savingMeal || this.data.showMealForm) return
     wx.showModal({
       title: "删除饮食记录",
       content: "确定删除这一餐吗？",
-      success: ({ confirm }) => {
-        if (!confirm) return
-        api.deleteMeal(mealId).then((response) => {
-          if (response.code === 0) this.loadMeals(this.data.currentRecordId)
-        })
+      success: async ({ confirm }) => {
+        if (!confirm || this.disposed || this.data.savingMeal || recordId !== this.data.currentRecordId) return
+        this.setData({ savingMeal: true })
+        try {
+          const response = await api.deleteMeal(mealId)
+          if (response.code !== 0) throw new Error(response.message)
+          if (!this.disposed && recordId === this.data.currentRecordId) this.loadMeals(recordId)
+        } catch (error) {
+          if (!this.disposed) wx.showToast({ title: error.message || "删除失败", icon: "none" })
+        } finally {
+          if (!this.disposed) this.setData({ savingMeal: false })
+        }
       }
     })
   },
@@ -1107,11 +1329,12 @@ Page({
   },
   onUnload() {
     this.disposed = true
+    this.consentCheck = null
+    this.unsubscribeConsent?.()
+    this.mealSeq = (this.mealSeq || 0) + 1
+    this.clearFoodTasks()
     clearTimeout(this.ocrTimer)
     clearTimeout(this.midnightTimer)
-    if (trendChart) {
-      trendChart.dispose()
-      trendChart = null
-    }
+    this.disposeChart()
   }
 })

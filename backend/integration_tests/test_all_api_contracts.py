@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import sys
 from datetime import date, timedelta
-from io import BytesIO
 from pathlib import Path
 
 import pytest
@@ -168,6 +167,10 @@ def test_every_registered_api_endpoint_and_demo_rag(api_client, user_headers, ad
         )
     )
 
+    resolved = ok(api_client.post("/api/v1/nutrition/resolve",
+                                  json={"name":"米饭","amount":"一碗","fat":0},headers=user_headers))
+    assert resolved["food"]["calories"] == 195 and resolved["food"]["fat"] == 0
+    assert resolved["food"]["salt"] == 0.0038
     meals = ok(api_client.get(f"/api/v1/daily-records/{record_id}/meals", headers=user_headers))
     assert "summary" in meals
     new_meal = ok(
@@ -184,13 +187,17 @@ def test_every_registered_api_endpoint_and_demo_rag(api_client, user_headers, ad
                         "sugar": 1.1,
                         "fat": 0.8,
                         "salt": 0.1,
-                    }
+                    },
+                    {"name": "米饭", "amount": "一碗", "fat": 0},
                 ],
             },
             headers=user_headers,
         )
     )
     meal_id = new_meal["id"]
+    assert new_meal["foods"][1] == resolved["food"]
+    snapshot = ok(api_client.get(f"/api/v1/daily-records/{record_id}/meals", headers=user_headers))
+    assert next(m for m in snapshot["meals"] if m["id"] == meal_id)["foods"] == new_meal["foods"]
     ok(
         api_client.put(
             f"/api/v1/meals/{meal_id}",

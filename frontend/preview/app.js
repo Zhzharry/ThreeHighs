@@ -27,6 +27,7 @@ function notice(message = "", error = false) {
 }
 
 function view(tab, title, body) {
+  foodEditor.dispose(main)
   nav.hidden = !authorized
   nav.querySelectorAll("button").forEach(b => b.classList.toggle("active", b.dataset.act === tab))
   main.innerHTML = `<h1>${esc(title)}</h1>${body}`
@@ -42,21 +43,31 @@ function login() {
     ${submit("登录并检查授权")}</form></section>`)
 }
 
-async function api(path, method = "GET", data) {
+async function api(path, method = "GET", data, signal) {
   const headers = token ? { Authorization: "Bearer " + token } : {}
   if (data !== undefined && !(data instanceof FormData)) {
     headers["Content-Type"] = "application/json"
     data = JSON.stringify(data)
   }
-  const response = await fetch(API_BASE_URL + path, {method, headers, body:data, signal:AbortSignal.timeout(120000)})
-  const result = await response.json().catch(() => ({}))
+  const timeout = AbortSignal.timeout(120000)
+  let response
+  try {
+    response = await fetch(API_BASE_URL + path, {method, headers, body:data, signal:signal ? AbortSignal.any([signal,timeout]) : timeout})
+  } catch (error) {
+    if (method !== "GET" && !signal?.aborted) error.unconfirmed = true
+    throw error
+  }
+  const result = await response.json().catch(() => null) ?? {}
+  signal?.throwIfAborted()
   if (response.status === 401 || Math.floor(result.code / 100) === 401 || result.code === 40302) login()
   if (result.code === 40303) {
     authorized = false
     view("", "请重新授权", btn("resume","查看当前协议") + btn("logout","退出登录"))
   }
   if (!response.ok || result.code !== 0) {
-    throw Object.assign(new Error(result.message || "请求失败，请重试"), {code:result.code})
+    throw Object.assign(new Error(result.message || "请求失败，请重试"), {
+      code:result.code, unconfirmed:result.code == null || response.status >= 500
+    })
   }
   return result.data
 }
@@ -90,12 +101,12 @@ const metrics = [
 const dateBar = date => `<div class="row date"><input id="date" aria-label="查看日期" type="date" value="${esc(date)}" max="${today()}">
   ${btn("daily","回到今天")}<small>${date === today() ? "今天" : "历史记录"}</small></div>`
 
-async function daily(date = today()) {
+async function daily(date = today(), requireRecord = false) {
   let data
   try {
     data = await api(date === today() ? "/daily-records/today" : "/daily-records?date=" + encodeURIComponent(date))
   } catch (e) {
-    if (e.code !== 40401) throw e
+    if (requireRecord || e.code !== 40401) throw e
     return view("daily","每日记录",dateBar(date) + empty("所选日期暂无每日表单") + btn("create-day","补录当天饮食与体征",date) + btn("monitoring","查看当天测量",date))
   }
   const {record, tasks = [], vitals, alerts = []} = data
@@ -121,18 +132,9 @@ async function daily(date = today()) {
             `type="number" min="${min}" max="${max}" step="${step}" placeholder="未记录"`)).join("")}</div>
         <small>请填入实测值，示例指标已留空</small>${submit("保存体征")}</form>
       </section>
-      <section class="wide"><h2>饮食记录</h2>
-        ${meals.map(m => `<div class="row line"><b>${esc(m.meal_name)}</b>
-          <span>${esc(m.foods.map(f => [f.name,f.amount,f.calories != null ? f.calories+" kcal" : "热量待补"].join(" ")).join("、"))}</span>
-          ${btn("deleteMeal","删除",m.id,"danger")}</div>`).join("") || empty("当日暂无饮食记录")}
-        <form id="meal" data-id="${record.id}"><div class="fields">
-          <label>餐次<select name="meal_type">${options({breakfast:"早餐",lunch:"午餐",dinner:"晚餐",extra:"加餐"})}</select></label>
-          ${input("name","食物名称","","required maxlength=100")}${input("amount","份量","","required maxlength=50")}
-          ${input("calories","热量 · kcal（可选）","","type=number min=0 step=0.01")}
-          ${Object.entries({protein_g:"蛋白质",carbs_g:"碳水化合物",fiber_g:"膳食纤维",fat:"脂肪",sugar:"糖",salt:"盐"}).map(([k,v])=>input(k,v+" · g","","type=number min=0 step=0.01")).join("")}</div>${submit("添加饮食")}
-        </form>
-      </section>
+      ${foodEditor.section(record.id,meals)}
     </div>`)
+  foodEditor.mount($("#meal"),meals)
 }
 
 function table(rows, missing) {
@@ -247,7 +249,43 @@ async function mine() {
       <section><h2>授权与登录</h2><div class="row">${btn("withdraw","撤回健康数据授权","","danger")}${btn("logout","退出登录")}</div></section></div></div>`)
 }
 
+// Retire the submitted form before either GET. A refresh never replays a write.
+async function changeMeal(date,write,deleteId) {
+  const area = $("#nutrition")
+  if (!area || area.dataset.outcome) return
+  try {
+    const saved = await write()
+    area.dataset.mealId = deleteId ?? saved?.id ?? ""
+    area.dataset.outcome = deleteId ? "已删除" : "已保存"
+  } catch (error) {
+    if (!error?.unconfirmed || !area.isConnected) throw error
+    area.dataset.outcome = "结果未确认"
+  }
+  if (!area.isConnected) return
+  foodEditor.dispose(area)
+  const unknown = area.dataset.outcome === "结果未确认"
+  const message = unknown ? "写入结果未确认，请刷新核对饮食记录，勿重复提交。" : area.dataset.outcome + "，正在刷新列表…"
+  area.innerHTML = `<h2>饮食记录</h2><p role="status">${message}</p>${btn("refreshMeals","刷新饮食记录",date)}`
+  if (unknown) return notice(message,true)
+  return refreshMeals(date)
+}
+
+async function refreshMeals(date) {
+  const area = $("#nutrition")
+  const outcome = area.dataset.outcome
+  try {
+    await daily(date,true)
+  } catch (error) {
+    if (!area.isConnected) throw error
+    const message = outcome + "，列表刷新失败。请重新刷新，勿重复提交。"
+    area.querySelector('[role="status"]').textContent = message
+    return notice(message,true)
+  }
+  notice(outcome === "结果未确认" ? "列表已刷新，请核对饮食记录后再操作。" : outcome)
+}
+
 async function save(form) {
+  if (form.id === "meal" && !form.isConnected) return
   const fd = new FormData(form)
   const data = Object.fromEntries(fd)
   const {id,day} = form.dataset
@@ -266,6 +304,7 @@ async function save(form) {
   }
   if (!authorized) return resume()
   const date = $("#date")?.value
+  if (["template","vitals"].includes(form.id) && !foodEditor.allowDiscard()) return
   if (form.id.startsWith("fit-")) return fitnessSubmit(form)
   if (form.id.startsWith("mon-")) return monitoringSubmit(form)
   switch (form.id) {
@@ -283,15 +322,7 @@ async function save(form) {
       await api("/daily-task-templates/current","PUT",{effective_date:day,items})
       break
     }
-    case "meal": {
-      const {meal_type,...food} = data
-      for (const key of ["calories","protein_g","carbs_g","fiber_g","fat","sugar","salt"]) {
-        if (!food[key]) delete food[key]
-        else food[key] = Number(food[key])
-      }
-      await api(`/daily-records/${id}/meals`,"POST",{meal_type,foods:[food]})
-      break
-    }
+    case "meal": return changeMeal(date,() => foodEditor.save(form))
     case "upload": {
       if (!data.file?.size) throw new Error("请选择非空文件")
       fd.set("source",/\.pdf$/i.test(data.file.name) ? "pdf" : "album")
@@ -343,12 +374,15 @@ async function action(button) {
     return
   }
   if (act === "resume" || !authorized) return resume()
+  if (["daily","fitness","monitoring","trend","mine","reports","ai","deleteMeal"].includes(act) &&
+      !foodEditor.allowDiscard()) return
   if (act === "fitness") return fitness()
   if (act.startsWith("fit-")) return fitnessAction(act,id,button)
   if (act === "monitoring") return monitoring(id || $("#date")?.value || today())
   if (act.startsWith("mon-")) return monitoringAction(act,id,button)
   switch (act) {
     case "daily": return daily(id || today())
+    case "refreshMeals": return refreshMeals(id)
     case "create-day":
       try { await api("/daily-records","POST",{date:id}) }
       catch(e) { if (e.code !== 40901) throw e }
@@ -376,8 +410,7 @@ async function action(button) {
       return reports()
     case "deleteMeal":
       if (!confirm("删除这条饮食记录？")) return
-      await api("/meals/"+id,"DELETE")
-      return daily($("#date").value)
+      return changeMeal($("#date").value,() => api("/meals/"+id,"DELETE"),id)
     case "withdraw":
       if (!confirm("确认撤回授权？撤回后将暂停健康功能。")) return
       await api("/me/consents/withdraw","POST",{confirmation:"撤回授权"})
@@ -425,7 +458,7 @@ document.addEventListener("change",({target}) => {
   if (target.id === "date") {
     const date = target.value
     target.value = target.defaultValue
-    if (date && date <= today()) run(() => daily(date))
+    if (date && date <= today() && foodEditor.allowDiscard()) run(() => daily(date))
   }
   if (target.name === "task") run(async () => {
     try {
@@ -434,7 +467,11 @@ document.addEventListener("change",({target}) => {
       target.checked = !target.checked
       throw e
     }
-    await daily($("#date").value)
+    const area = target.closest(".tasks")
+    const boxes = Array.from(area.querySelectorAll('[name="task"]'))
+    const done = boxes.filter(el => el.checked).length
+    area.querySelector("strong").textContent = done + " / " + boxes.length
+    area.querySelector("progress").value = done
   })
 })
 run(resume)

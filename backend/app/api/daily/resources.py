@@ -32,8 +32,11 @@ class _DailyResource(Resource):
 
 def _meal_error(payload, *, partial=False):
     import json
-    from decimal import Decimal, InvalidOperation
+    from decimal import Decimal
+    from app.services.nutrition import FIELDS, MAX_VALUE, resolve, custom_entries
 
+    if not isinstance(payload, dict):
+        return "饮食请求必须是对象"
     if not partial or "meal_type" in payload:
         if payload.get("meal_type") not in ("breakfast", "lunch", "dinner", "extra"):
             return "meal_type 参数无效"
@@ -47,32 +50,20 @@ def _meal_error(payload, *, partial=False):
     foods = payload.get("foods")
     if not isinstance(foods, list) or not foods:
         return "请至少填写一种食物"
-    totals = dict.fromkeys(
-        ("calories", "sugar", "fat", "salt", "protein_g", "carbs_g", "fiber_g"), Decimal(0)
-    )
-    for index, food in enumerate(foods, 1):
-        if (
-            not isinstance(food, dict)
-            or not isinstance(food.get("name"), str)
-            or not food["name"].strip()
-        ):
-            return f"第 {index} 项食物名称无效"
-        food["name"] = food["name"].strip()
-        if not isinstance(food.get("amount", ""), str):
-            return f"第 {index} 项食物份量必须是文本"
-        for key in totals:
-            if key not in food:
-                continue
-            try:
-                value = Decimal(str(food[key]))
-            except InvalidOperation:
-                return f"第 {index} 项 {key} 必须是数字"
-            if not value.is_finite() or not 0 <= value <= Decimal("999999.99"):
-                return f"第 {index} 项 {key} 超出范围"
-            totals[key] += value
-            if totals[key] > Decimal("999999.99"):
-                return f"{key} 合计超出范围"
-            food[key] = float(value)
+    if len(foods) > 50:
+        return "一餐最多填写 50 项食物"
+    totals = dict.fromkeys(FIELDS, Decimal(0))
+    custom = custom_entries() if any(isinstance(f,dict) and not f.get("manual_only") for f in foods) else []
+    for index, raw in enumerate(foods, 1):
+        try:
+            food = resolve(raw,custom)["food"]
+        except ValueError as exc:
+            return f"第 {index} 项{exc}"
+        for k in FIELDS:
+            totals[k] += Decimal(str(food.get(k,0)))
+            if totals[k] > MAX_VALUE:
+                return f"{k} 合计超出范围"
+        foods[index-1] = food
     try:
         if len(json.dumps(foods, ensure_ascii=False, allow_nan=False).encode("utf-8")) > 65535:
             return "食物明细过长"
@@ -308,6 +299,7 @@ class DailyMealsResource(_DailyResource):
                 "id": data["id"],
                 "meal_type": data["meal_type"],
                 "meal_name": data["meal_name"],
+                "foods": data["foods"],
             }
         )
 
@@ -318,7 +310,10 @@ class MealResource(_DailyResource):
         error = _meal_error(payload, partial=True)
         if error:
             return fail(error)
-        data = store.update_meal(meal_id, payload, current_user_id())
+        try:
+            data = store.update_meal(meal_id, payload, current_user_id())
+        except ValueError as exc:
+            return fail(str(exc))
         if data is None:
             return fail("饮食记录不存在", 40401, 404)
         return success(data)

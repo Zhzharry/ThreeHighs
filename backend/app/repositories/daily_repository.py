@@ -246,7 +246,20 @@ class DailyRepository:
     def _foods(row):
         try:
             value = json.loads(row.food_text or "[]")
-            return value if isinstance(value, list) else []
+            if not isinstance(value, list):
+                return []
+            for index, item in enumerate(value):
+                if not isinstance(item, dict):
+                    value[index] = {}
+                    continue
+                info = item.get("estimate")
+                if isinstance(info, dict) and (info.get("status") != "matched" or
+                        info.get("method") == "fuzzy" or not str(item.get("amount") or "").strip()):
+                    from app.services.nutrition import FIELDS
+                    for field in FIELDS:
+                        if field in (info.get("filled") or []):
+                            item.pop(field, None)
+            return value
         except (TypeError, ValueError):
             return []
 
@@ -267,29 +280,15 @@ class DailyRepository:
                 totals[key] += Decimal(str(food.get(key, 0) or 0))
         return {key: value.quantize(Decimal("0.01")) for key, value in totals.items()}
 
-    @staticmethod
-    def _summary(values):
-        calories, sugar, fat, salt = values
-        return {
-            "calories": round(calories or 0),
-            "sugar": float(round(sugar or 0, 1)),
-            "fat": float(round(fat or 0, 1)),
-            "salt": float(round(salt or 0, 1)),
-        }
+    @classmethod
+    def _summary(cls, rows):
+        from app.services.nutrition import summarize
+        return summarize([item for row in rows for item in (cls._foods(row) or [{}])])
 
     @classmethod
     def nutrition_summary(cls, record_id, user_id=1):
-        values = (
-            db.session.query(
-                db.func.sum(MealRecord.calories),
-                db.func.sum(MealRecord.sugar_g),
-                db.func.sum(MealRecord.fat_g),
-                db.func.sum(MealRecord.salt_g),
-            )
-            .filter_by(daily_record_id=record_id, user_id=user_id)
-            .one()
-        )
-        return cls._summary(values)
+        rows = MealRecord.query.filter_by(daily_record_id=record_id, user_id=user_id).all()
+        return cls._summary(rows)
 
     @classmethod
     def get_meals(cls, record_id, user_id=1):
@@ -298,11 +297,7 @@ class DailyRepository:
             .order_by(MealRecord.id)
             .all()
         )
-        totals = [
-            sum(getattr(row, key) or 0 for row in rows)
-            for key in ("calories", "sugar_g", "fat_g", "salt_g")
-        ]
-        return {"meals": [cls.serialize_meal(row) for row in rows], "summary": cls._summary(totals)}
+        return {"meals": [cls.serialize_meal(row) for row in rows], "summary": cls._summary(rows)}
 
     @staticmethod
     def _invalidate_energy(record_id, user_id):
@@ -358,8 +353,13 @@ class DailyRepository:
         if "meal_name" in payload:
             row.meal_name = payload["meal_name"] or MEAL_NAMES[row.meal_type]
         if "foods" in payload:
-            foods = payload["foods"]
+            from app.services.nutrition import retain_unchanged
+            foods = retain_unchanged(cls._foods(row), payload["foods"])
+            if len(json.dumps(foods, ensure_ascii=False).encode("utf8")) > 65535:
+                raise ValueError("食物明细过长")
             totals = cls._nutrition(foods)
+            if any(total > Decimal("999999.99") for total in totals.values()):
+                raise ValueError("合计超出范围")
             row.food_text = json.dumps(foods, ensure_ascii=False)
             row.calories = totals["calories"]
             row.sugar_g = totals["sugar"]

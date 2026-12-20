@@ -34,11 +34,11 @@ async function testNutrition() {
   assert.equal(records.meals[0].salt, "待补")
   for (const rows of [records.nutrition, await load([])]) {
     assert.equal(rows.length, 4)
-    assert.ok(rows.every(r => r.value === "待补" && !r.complete && r.progress === null && !r.progressStyle))
+    assert.ok(rows.every(r => r.value === "待补" && !r.complete && !r.progressStyle))
   }
   const zero = await load([meal(1, { name: "甲", calories: 0, sugar: "0", fat: 0, salt: 0 })])
   assert.deepEqual(zero.map(r => r.value), ["0 kcal", "0 g", "0 g", "0 g"])
-  assert.ok(zero.every(r => r.complete && r.progress === 0))
+  assert.ok(zero.every(r => r.complete && !r.warn))
   assert.equal(records.meals[0].sugar, "0 g")
   assert.equal(records.meals[0].salt, "0 g")
   const mixed = await load([
@@ -46,13 +46,17 @@ async function testNutrition() {
     meal(2, { name: "丙", calories: 120, sugar: 3, fat: 6.7, salt: 0.5 })
   ])
   assert.deepEqual(mixed.map(r => r.value), ["已知小计 520 kcal", "已知小计 3 g", "10 g", "已知小计 0.5 g"])
-  assert.deepEqual(mixed.map(r => r.progress), [null, null, 16, null])
+  assert.ok(mixed.every(r => !r.warn && !r.progressStyle))
   assert.equal(records.meals[0].calories, "已知小计 400 kcal")
   assert.equal(records.meals[0].sugar, "已知小计 0 g")
   assert.equal(records.meals[1].calories, "120 kcal")
   assert.equal(records.meals[0].otherFoods[0].name, "乙")
   const template = fs.readFileSync(__dirname + "/../frontend/miniprogram/pages/daily/index.wxml", "utf8")
-  assert.match(template, /<view[^>]*wx:if="{{item.complete}}"[^>]*class="progress nutrition-progress"/)
+  assert.doesNotMatch(template, /nutrition-progress/)
+  assert.match(template, /已记录餐食/)
+  const trace = await load([meal(1, { name: "盐", salt: 0.0038, sugar: 55 })])
+  assert.equal(trace[3].value, "0.0038 g")
+  assert.ok(!trace[1].warn)
   api.getMeals = async () => ({ code: 50001 })
   await page.loadMeals(41)
   assert.equal(page.data.mealStatus, "饮食读取失败")
@@ -63,6 +67,7 @@ async function testNutrition() {
 async function testCalendarResume() {
   const days = ["04", "05", "06"].map(day => ({ date: "2024-03-" + day, has_record: true }))
   let reads = 0, diaryReads = 0
+  api.getConsents = async () => ({ code: 0, data: { required_complete: true } })
   api.getDailyRecord = api.getTodayRecord = () => { diaryReads++; throw new Error("unexpected diary reload") }
   api.getCalendarMarks = async month => {
     assert.equal(month, "2024-03")
@@ -75,6 +80,13 @@ async function testCalendarResume() {
     await page.onShow()
     assert.equal(reads, 0)
     await page.loadCalendarMarks(page.data.selectedDate)
+    page.onHide()
+    api.getConsents = async () => { throw new Error("offline") }
+    await page.onShow()
+    assert.equal(page.data.consentState, "error")
+    assert.equal(reads, 1)
+    assert.equal(page.data.mealForm.food_name, "未保存的餐食")
+    api.getConsents = async () => ({ code: 0, data: { required_complete: true } })
     for (const count of [2, 3]) {
       page.onHide()
       await page.onShow()
@@ -99,6 +111,78 @@ async function testCalendarResume() {
   console.log("PASS calendar-only refresh on return, preserves selected day and diary drafts across midnight")
 }
 
+async function testConsentTransport() {
+  const requests = [], uploads = [], launches = []
+  let cleared = 0, aborted = 0
+  const wx = {
+    getStorageSync: () => "test",
+    request(options) {
+      requests.push(options)
+      return { abort() { aborted++ } }
+    },
+    uploadFile: options => uploads.push(options),
+    reLaunch: ({ url }) => launches.push(url)
+  }
+  const module = {}
+  const js = fs.readFileSync(__dirname + "/../frontend/miniprogram/services/api.js", "utf8")
+  Function("require", "module", "wx", js)(() => ({ getApiBaseUrl: () => "https://test.invalid" }), module, wx)
+  const service = module.exports
+  const unsubscribe = service.onConsentLost(() => cleared++)
+  const preview = service.request("/nutrition/resolve", { method: "POST", data: { name: "米饭" } })
+  const meals = service.getMeals(1)
+  const report = service.uploadReport("mock", "album", "2024-03-04")
+  uploads[0].success({ statusCode: 403, data: JSON.stringify({ code: 40303 }) })
+  assert.equal((await report).code, 40303)
+  assert.equal(aborted, 1)
+  assert.equal(cleared, 1)
+  assert.equal((await service.request("/nutrition/resolve")).code, 40303)
+  assert.equal(requests.length, 2)
+  requests[1].success({ statusCode: 403, data: { code: 40303 } })
+  assert.equal((await meals).code, 40303)
+  assert.deepEqual(launches, ["/pages/consent/index"])
+  const consent = service.getConsents()
+  requests[2].success({ statusCode: 200, data: { code: 0, data: { required_complete: true } } })
+  await consent
+  requests[0].success({ statusCode: 200, data: { code: 0, data: { food: { name: "米饭" } } } })
+  assert.equal((await preview).data, null)
+  unsubscribe()
+  const fresh = service.getCalendarMarks("2024-03")
+  requests[3].success({ statusCode: 403, data: { code: 40303 } })
+  assert.equal((await fresh).code, 40303)
+  assert.equal(launches.length, 2)
+  assert.equal(cleared, 1)
+  console.log("PASS upload and JSON consent loss, preview abort, one redirect and stale data after reauthorization")
+}
+
+async function testFallback() {
+  const points = [
+    { date: "2024-03-01", diastolic_pressure: 79 },
+    { date: "2024-03-02", postprandial_glucose: 6.3 }
+  ]
+  const load = async data => {
+    api.getVitalsTrend = async () => ({ code: 0, data: { points: data } })
+    page.loadTrendData()
+    await new Promise(setImmediate)
+    assert.deepEqual(page.data.trendPoints, data)
+    return page.data.records.trendBars.map(({ bp, sugar }) => [bp, sugar])
+  }
+  for (const point of points) {
+    assert.deepEqual(await load([point]), [[null, null]])
+    assert.equal(page.data.records.hasTrendBars, false)
+  }
+  assert.deepEqual(await load([
+    { date: "2024-03-01", systolic_pressure: 120 },
+    { date: "2024-03-02", systolic_pressure: null, fasting_glucose: null },
+    { date: "2024-03-03", fasting_glucose: 5.5 },
+    { date: "2024-03-04", systolic_pressure: " ", fasting_glucose: "" }
+  ]), [[96, null], [null, null], [null, 88], [null, null]])
+  assert.equal(page.data.records.hasTrendBars, true)
+  const wxml = fs.readFileSync(__dirname + "/../frontend/miniprogram/pages/daily/index.wxml", "utf8")
+  assert.match(wxml, /wx:if="{{!records.hasTrendBars}}"[^>]*>[^<]*缺测/)
+  for (const key of ["bp", "sugar"]) assert.ok(wxml.includes(`wx:if="{{item.${key} !== null}}" class="bar`))
+  console.log("PASS fallback chart keeps gaps for isolated diastolic, post-meal and missing days")
+}
+
 async function run(){
   const month = calendarGrid("2028-02",{"2028-02-29":{has_record:true,has_alert:true}})
   assert.equal(month.length,42)
@@ -109,6 +193,8 @@ async function run(){
   console.log("PASS leap day, Monday-first grid, calendar marks and New Year")
   await testNutrition()
   await testCalendarResume()
+  await testFallback()
+  await testConsentTransport()
   let resolveOld, latest
   api.getDailyRecord = () => new Promise(r=>resolveOld=r)
   api.getTodayRecord = async () => ({code:0,data:chinaDay()})

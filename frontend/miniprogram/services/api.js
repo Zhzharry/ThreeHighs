@@ -22,6 +22,39 @@ function authHeader() {
 }
 
 let loginTask = null
+let consentVersion = 0
+let consentBlocked = false
+const consentListeners = new Set()
+const previews = new Set()
+const consentExpired = () => ({ code: 40303, message: "授权状态已变更", data: null })
+
+function onConsentLost(listener) {
+  consentListeners.add(listener)
+  return () => consentListeners.delete(listener)
+}
+
+function requireConsent(redirect = true) {
+  if (consentBlocked) return
+  consentBlocked = true
+  consentVersion++
+  for (const clear of consentListeners) clear()
+  for (const task of previews) task.abort()
+  previews.clear()
+  if (redirect) {
+    wx.reLaunch({ url: "/pages/consent/index", fail: () => { consentBlocked = false } })
+  }
+}
+
+// Never deliver a previous consent period's data, even after quick reauthorization.
+function checkedResponse(path, data) {
+  if (data?.code === 40303) requireConsent()
+  if (path === "/me/consents" && data?.code === 0 && data.data?.required_complete === true) {
+    consentBlocked = false
+  }
+  // The rights page already owns navigation for a local withdrawal.
+  if (path === "/me/consents/withdraw" && data?.code === 0) requireConsent(false)
+  return data
+}
 
 function ensureLogin() {
   const token = wx.getStorageSync("access_token")
@@ -62,9 +95,11 @@ function ensureLogin() {
   return loginTask
 }
 
-function request(path, options = {}, canRetryAuth = true) {
+function request(path, options = {}, canRetryAuth = true, version = consentVersion) {
+  const preview = path === "/nutrition/resolve"
+  if (version !== consentVersion || (preview && consentBlocked)) return Promise.resolve(consentExpired())
   if (path !== "/auth/wechat-login" && !wx.getStorageSync("access_token")) {
-    return ensureLogin().then(() => request(path, options, false))
+    return ensureLogin().then(() => request(path, options, false, version))
   }
   let url
   try {
@@ -74,7 +109,8 @@ function request(path, options = {}, canRetryAuth = true) {
   }
   const requestToken = wx.getStorageSync("access_token")
   return new Promise((resolve, reject) => {
-    wx.request({
+    let task
+    task = wx.request({
       url,
       method: options.method || "GET",
       data: options.data || {},
@@ -86,28 +122,33 @@ function request(path, options = {}, canRetryAuth = true) {
         ...(options.header || {})
       },
       success(response) {
+        if (preview) previews.delete(task)
+        if (version !== consentVersion) return resolve(consentExpired())
         if (response.statusCode === 401) {
           if (wx.getStorageSync("access_token") === requestToken) wx.removeStorageSync("access_token")
           if (path !== "/auth/wechat-login" && canRetryAuth) {
             ensureLogin().then(
-              () => request(path, options, false).then(resolve, reject),
+              () => request(path, options, false, version).then(resolve, reject),
               reject
             )
             return
           }
         }
-        resolve(response.data)
+        resolve(checkedResponse(path, response.data))
       },
       fail(error) {
+        if (preview) previews.delete(task)
         reject(normalizeError(error))
       }
     })
+    if (preview && typeof task?.abort === "function") previews.add(task)
   })
 }
 
-function upload(path, filePath, formData = {}, canRetryAuth = true) {
+function upload(path, filePath, formData = {}, canRetryAuth = true, version = consentVersion) {
+  if (version !== consentVersion) return Promise.resolve(consentExpired())
   if (!wx.getStorageSync("access_token")) {
-    return ensureLogin().then(() => upload(path, filePath, formData, false))
+    return ensureLogin().then(() => upload(path, filePath, formData, false, version))
   }
   let url
   try {
@@ -125,18 +166,19 @@ function upload(path, filePath, formData = {}, canRetryAuth = true) {
       timeout: runtimeConfig.UPLOAD_TIMEOUT,
       header: { ...authHeader(), "X-Request-ID": requestId() },
       success(response) {
+        if (version !== consentVersion) return resolve(consentExpired())
         if (response.statusCode === 401) {
           if (wx.getStorageSync("access_token") === requestToken) wx.removeStorageSync("access_token")
           if (canRetryAuth) {
             ensureLogin().then(
-              () => upload(path, filePath, formData, false).then(resolve, reject),
+              () => upload(path, filePath, formData, false, version).then(resolve, reject),
               reject
             )
             return
           }
         }
         try {
-          resolve(JSON.parse(response.data))
+          resolve(checkedResponse(path, JSON.parse(response.data)))
         } catch (error) {
           reject(normalizeError(error, "服务器返回了无法识别的上传结果"))
         }
@@ -149,6 +191,8 @@ function upload(path, filePath, formData = {}, canRetryAuth = true) {
 }
 
 module.exports = {
+  onConsentLost,
+  requireConsent,
   request,
   ensureLogin,
   getRuntimeConfig: () => ({ envVersion: runtimeConfig.ENV_VERSION, apiBaseUrl: apiBaseUrl() }),

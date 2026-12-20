@@ -70,9 +70,14 @@
 
         <section class="view" id="foods-view">
           <section class="panel">
-            <header><div><h2>食物营养库</h2><p>维护热量、糖、脂肪和盐分基础数据</p></div><div class="toolbar"><input id="food-keyword" placeholder="搜索食物" /><button data-action="search-foods">搜索</button><button class="primary" data-action="new-food">新增食物</button></div></header>
+            <header><div><h2>食物营养库</h2><p>自定义食物按所填单位记录，每百克记录可参与换算。横线表示未填写。</p></div><div class="toolbar"><input id="food-keyword" placeholder="搜索食物" /><button data-action="search-foods">搜索</button><button class="primary" data-action="new-food">新增食物</button></div></header>
             <div class="batch-toolbar" id="foods-batch"><span>本页已选 <strong>0</strong> 条</span><button class="danger" data-action="batch-delete-foods" disabled>批量删除</button></div>
-            <div class="table-wrap"><table><thead><tr><th><input type="checkbox" data-select-all="foods" aria-label="全选本页食物" /></th><th>食物</th><th>分类/单位</th><th>热量</th><th>糖</th><th>脂肪</th><th>盐</th><th>操作</th></tr></thead><tbody id="foods-body"></tbody></table></div>
+            <div class="table-wrap"><table><thead><tr>
+              <th><input type="checkbox" data-select-all="foods" aria-label="全选本页食物" /></th>
+              <th>食物</th><th>分类 / 单位</th><th>热量<small>kcal</small></th><th>碳水化合物<small>g</small></th>
+              <th>蛋白质<small>g</small></th><th>膳食纤维<small>g</small></th><th>脂肪<small>g</small></th>
+              <th>总糖<small>g</small></th><th>食盐当量<small>g</small></th><th>操作</th>
+            </tr></thead><tbody id="foods-body"></tbody></table></div>
             <div class="pagination" id="foods-pagination"></div>
           </section>
         </section>

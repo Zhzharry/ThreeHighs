@@ -3,6 +3,7 @@
   "private": true,
   "scripts": {
     "test:pages": "node tools/test-daily.cjs && node tools/test-profile.cjs && node tools/test-monitoring-mini.cjs && node tools/test-fitness-mini.cjs && node tools/test-rights.cjs",
+    "test:food": "node tools/test-food-mini.cjs && node tools/test-food-web.cjs && node tools/test-native-nutrition.cjs && node tools/test-browser-food.cjs",
     "test:compile": "node tools/check-mini.cjs",
     "test:native": "node tools/test-native-flow.cjs",
     "test:web": "node tools/test-web.cjs",

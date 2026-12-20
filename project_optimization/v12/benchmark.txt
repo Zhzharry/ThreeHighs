@@ -1,0 +1,45 @@
+Cold load ms 295.09
+Items 15409 {3: 12222, 0: 1026, 1: 2161} portions 6175
+Complete 12149
+Missing {'calories': 0, 'carbs_g': 23, 'protein_g': 30, 'fiber_g': 1343, 'fat': 51, 'sugar': 2881, 'salt': 134}
+米饭 169757 169757 ['169757']
+水煮蛋 173424 173424 ['173424']
+苹果 171688 171688 ['171688']
+纯牛奶 171265 171265 ['171265']
+香蕉 173944 173944 ['173944']
+生大米 169756 169756 ['169756']
+鸡胸肉 171077 171077 ['171077']
+燕麦片 173904 173904 ['173904']
+西兰花 170379 170379 ['170379']
+白馒头 R2400201 R2400201 ['R2400201']
+糙米饭 169704 169704 ['169704']
+水煮西兰花 169967 169967 ['169967']
+豆浆 2705405 confirm ['2705405', '2705404']
+鸡蛋面 168926 confirm ['168926', '169755']
+无花果 173021 confirm ['173021', '174665']
+干意面 168927 168927 ['168927']
+西红柿炒鸡蛋 dish-tomatoegg dish-tomatoegg ['dish-tomatoegg']
+鸡蛋羹 dish-eggsteam dish-eggsteam ['dish-eggsteam']
+小米粥 dish-milletporridge dish-milletporridge ['dish-milletporridge']
+可乐 174852 174852 ['174852']
+橙汁 169098 169098 ['169098']
+黑咖啡 171890 171890 ['171890']
+米饭饭 169757 confirm ['169757', '168871', '168897', '169704', '169711']
+平果 171688 confirm ['171688']
+鸡凶肉 171077 confirm ['171077', '171052', '171054', '171116', '171451', '171480']
+香焦 173944 confirm ['173944']
+西蓝华 170379 confirm ['170379']
+蛋炒饭饭 dish-eggrice confirm ['dish-eggrice', '2708952', '2708955', '2708956']
+清炒西蓝花 dish-plainbroccoli dish-plainbroccoli ['dish-plainbroccoli']
+大碗米饭 169757 confirm ['169757', '169756']
+小份糙米饭 169704 confirm ['169704', '168871', 'dish-milletporridge']
+煮熟的鸡蛋 173424 confirm ['173424', '168926']
+自己蒸的白米饭 169757 confirm ['169757', '169756', 'A0550601', '168871', '168897', '169704']
+熟鸡胸 171478 confirm ['171478', '171077', '171059', '171061', '171098', '171140']
+蒸的馒头 R2400201 confirm ['R2400201', 'R2400301', 'R2400601', 'R2400101', 'R2400501']
+烫西兰花 169967 confirm ['169967', '168510', '170379', '170397', 'dish-plainbroccoli']
+白米饭（熟长粒米，无盐） 169757 169757 ['169757']
+n, literal, top1, top6, auto, wrong-auto 37 2 37 37 21 0
+Local milliseconds (no HTTP or SQL) n, median, p95, max 185 0.029 1.333 2.602
+repeat n, top1, top6, auto-other, real-name-collisions 400 400 400 0 0
+omit n, top1, top6, auto-other, real-name-collisions 400 351 384 16 16

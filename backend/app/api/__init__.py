@@ -60,6 +60,7 @@ from .reports.resources import (
     ReportUploadResource,
 )
 
+from .nutrition.resources import NutritionResource
 from .fitness.resources import register as register_fitness
 from .fitness.training import register as register_training
 from .monitoring.resources import register as register_monitoring
@@ -71,6 +72,7 @@ register_training(api)
 register_monitoring(api)
 
 api.add_resource(HealthResource, "/health")
+api.add_resource(NutritionResource, "/nutrition/resolve")
 
 api.add_resource(WechatLoginResource, "/auth/wechat-login")
 api.add_resource(AdminLoginResource, "/auth/admin-login")

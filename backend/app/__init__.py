@@ -121,6 +121,7 @@ def create_app(config_class=Config):
             if token_version is not None and int(token_version) != int(user.token_version or 1):
                 return {"code": 40103, "message": "登录凭证已失效，请重新登录", "data": None}, 401
             health_paths = (
+                "/api/v1/nutrition",
                 "/api/v1/fitness",
                 "/api/v1/monitoring",
                 "/api/v1/daily-records",
@@ -223,7 +224,7 @@ def _bootstrap_demo(app, store):
         "users": {"unionid", "token_version"},
         "user_consents": {"withdrawn_at"},
         "vital_records": {"demo_fields"},
-        "food_items": {"unit"},
+        "food_items": {"unit","protein_per_100g","fiber_per_100g","carbs_per_100g"},
     }.items():
         if table not in tables or not fields.issubset(
             {c["name"] for c in inspector.get_columns(table)}

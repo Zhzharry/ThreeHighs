@@ -98,11 +98,13 @@ def _format(row):
             f"异常提醒：{row.title}，风险{row.risk_level}，说明{row.description or row.content}。"
         )
     if isinstance(row, FoodItem):
-        return (
-            f"食物库：{row.name}，分类{row.category or '未分类'}，"
-            f"每{row.unit or '100g'}约{_text(row.calories_per_100g)}kcal，"
-            f"糖{_text(row.sugar_per_100g)}g，脂肪{_text(row.fat_per_100g)}g，盐{_text(row.salt_per_100g)}g。"
-        )
+        from app.repositories.reference_repository import FOOD_NUTRIENT_COLUMNS
+        labels = {"calories": "热量", "carbs_g": "碳水", "protein_g": "蛋白质", "fiber_g": "膳食纤维",
+                  "fat": "脂肪", "sugar": "总糖", "salt": "盐"}
+        parts = [labels[field] + _text(getattr(row, attr)) + ("kcal" if field == "calories" else "g")
+                 for field, attr in FOOD_NUTRIENT_COLUMNS.items() if getattr(row, attr) is not None]
+        detail = "，".join(parts) or "暂无营养数据"
+        return f"食物库：{row.name}，分类{row.category or '未分类'}，每{row.unit or '100g'}，{detail}。"
     if isinstance(row, Announcement):
         return f"系统公告：{row.title}。{row.content}"
     raise TypeError("不支持的检索来源")

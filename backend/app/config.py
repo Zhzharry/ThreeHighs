@@ -69,6 +69,7 @@ class Config:
     )
     RATELIMIT_STORAGE_URI = os.getenv("RATELIMIT_STORAGE_URI", "memory://")
     RATELIMIT_DEFAULT = os.getenv("RATELIMIT_DEFAULT", "1000 per minute")
+    RATELIMIT_ENABLED = True  # Do not inherit another Flask app's disabled limiter.
     RATELIMIT_HEADERS_ENABLED = True
     WECHAT_LOGIN_RATE_LIMIT = os.getenv("WECHAT_LOGIN_RATE_LIMIT", "120 per minute")
     ADMIN_LOGIN_RATE_LIMIT = os.getenv("ADMIN_LOGIN_RATE_LIMIT", "60 per minute")

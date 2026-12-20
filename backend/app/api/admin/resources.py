@@ -1,28 +1,37 @@
-import re
 import math
+import re
 
 from flask import request
 from flask_restful import Resource
 
 from app.api.common.responses import fail, json_body, pagination_args, success
+from app.repositories.reference_repository import FOOD_NUTRIENT_COLUMNS
 from app.services.demo_store import store
 
 
 def validate_food(payload):
-    name = str(payload.get("name", "")).strip()
-    if not name:
+    if not isinstance(payload, dict):
+        return None, fail("食物数据必须是对象")
+    name = payload.get("name")
+    if not isinstance(name, str) or not name.strip():
         return None, fail("食物名称不能为空")
-    normalized = {
-        "name": name[:100],
-        "category": str(payload.get("category", "")).strip()[:50],
-        "unit": str(payload.get("unit", "100g")).strip()[:30] or "100g",
-    }
-    for field in ("calories", "sugar", "fat", "salt"):
+    normalized = {"name": name.strip()[:100]}
+    if "category" in payload:
+        normalized["category"] = str(payload["category"] or "").strip()[:50]
+    if "unit" in payload:
+        normalized["unit"] = str(payload["unit"] or "").strip()[:30] or "100g"
+    for field in FOOD_NUTRIENT_COLUMNS:
+        if field not in payload:
+            continue
+        raw = payload[field]
+        if raw is None or (isinstance(raw, str) and not raw.strip()):
+            normalized[field] = None
+            continue
         try:
-            value = float(payload.get(field, 0))
+            value = float(raw)
         except (TypeError, ValueError, OverflowError):
             return None, fail(f"{field} 必须是数字")
-        if not math.isfinite(value) or value > 99999 or isinstance(payload.get(field), bool):
+        if not math.isfinite(value) or value > 99999 or isinstance(raw, bool):
             return None, fail(f"{field} 数值无效")
         if value < 0:
             return None, fail(f"{field} 不能小于0")

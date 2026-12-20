@@ -10,7 +10,7 @@ App({
       if (!response || response.code !== 0 || response.data.required_complete) return
       const pages = getCurrentPages()
       const currentRoute = pages.length ? pages[pages.length - 1].route : ""
-      if (currentRoute !== "pages/consent/index") wx.reLaunch({ url: "/pages/consent/index" })
+      if (currentRoute !== "pages/consent/index") api.requireConsent()
     }).catch((error) => {
       this.globalData.loginState = "error"
       this.globalData.loginError = error.message

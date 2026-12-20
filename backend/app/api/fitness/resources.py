@@ -168,27 +168,9 @@ def meal_revision(rows):
 
 
 def nutrition(rows):
-    items = []
-    for row in rows:
-        foods = DailyRepository._foods(row)
-        items.extend(foods or [{}])
-    result = {}
-    for key in ("calories", "protein_g", "carbs_g", "fiber_g", "sugar", "salt", "fat"):
-        values = []
-        for item in items:
-            if not isinstance(item, dict) or item.get(key) is None:
-                continue
-            try:
-                value = Decimal(str(item[key]))
-                if value.is_finite() and 0 <= value <= Decimal("999999.99"):
-                    values.append(value)
-            except InvalidOperation:
-                continue
-        result[key] = (
-            round(float(sum(values)), 2)
-            if values and len(values) == len(items)
-            else None
-        )
+    from app.services.nutrition import FIELDS
+    summary = DailyRepository._summary(rows)
+    result = {key: None if key in summary["missing"] else summary[key] for key in FIELDS}
     result["intake_kcal"] = result.pop("calories")
     result["missing_meal_calories"] = result["intake_kcal"] is None
     result["meal_count"] = len(rows)

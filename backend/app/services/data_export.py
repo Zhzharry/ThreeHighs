@@ -52,10 +52,13 @@ def _serialize(row, excluded=()):
 
 
 def _rows(model, user_id, excluded=()):
-    return [
-        _serialize(row, excluded)
-        for row in model.query.filter_by(user_id=user_id).order_by(model.id).all()
-    ]
+    rows = model.query.filter_by(user_id=user_id).order_by(model.id).all()
+    result = [_serialize(row, excluded) for row in rows]
+    if model is MealRecord:
+        from app.repositories.daily_repository import DailyRepository
+        for data, row in zip(result, rows, strict=True):
+            data["nutrition"] = DailyRepository._summary([row])
+    return result
 
 
 def export_user_data(user_id):

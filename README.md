@@ -1,6 +1,6 @@
-# 三高健康管理微信小程序 V1.1
+# 三高健康管理微信小程序 V1.2
 
-[本地验收与复现](docs/验收说明.md) · [研发报告](project_optimization/v11/FINAL_REPORT.md) · [申报材料核对](docs/软著/申报核对清单.md)
+[本地验收与复现](docs/验收说明.md) · [研发报告](project_optimization/v12/FINAL_REPORT.md) · [申报材料核对](docs/软著/申报核对清单.md)
 
 启动 Docker Desktop，进入项目根目录。开发脚本使用单独的 threehighs-validation 项目，首次启动下载镜像和本地 OCR 依赖。
 
@@ -12,7 +12,13 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\启动开发环境.ps1
 - 微信开发者工具选择“小程序 → 导入”，选本项目根目录，确认 project.config.json 指向 frontend/miniprogram/。模拟器默认访问本机 15000。真机需要可访问的 HTTPS 后端和微信端配置。
 - 停止时运行 powershell -NoProfile -ExecutionPolicy Bypass -File .\停止开发环境.ps1，保留数据卷。请勿与旧 8088 端口的环境混用。
 
-## 快速试用 V1.1
+## 快速试用 V1.2
+
+在「每日记录 → 饮食」输入「米饭」和「一碗」，查看热量和其他六项。再加一行「鸡蛋面」，选干面或熟面。改份量检查自动重算，指定脂肪为 0 后保存。再去「运动 → 体重与能量」核对。此功能仅在项目后端本地查询。
+
+[使用与接口说明](docs/饮食智能补全.md) · [数据来源和授权](backend/app/data/NOTICE.md) · [营养换算依据](docs/营养数据依据.md) · [V1.1 研发报告](project_optimization/v11/FINAL_REPORT.md)
+
+## 其他功能
 
 1. 进入“运动 → 体重与能量”，按日记录体重、身高、腰围与体脂，设置目标。体重图按自然日计算七日均值，空白日不填零。
 2. 进入“训练”，从 46 个动作中选高位下拉。双侧独立器械每侧 40 kg、每组 8 次，复制成四组并标记完成，容量为 2,560 kg。单配重栈请选择总重量，按同样数字应为 1,280 kg。历史可按日期和动作回查。
@@ -32,7 +38,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\启动开发环境.ps1
 |backend/app/models、repositories、services|数据表、数据访问与业务逻辑|
 |backend/migrations|Alembic 迁移，启动时按顺序执行|
 |backend/tests、backend/integration_tests、tools|模块测试、接口契约、浏览器与编译检查、打包及制版脚本|
-|docs|[接口说明](docs/api.md)、[84 个接口与实现](docs/接口路由清单.md)、[数据库设计](docs/数据库设计.md)、[26 张表](docs/数据表清单.md)|
+|docs|[接口说明](docs/api.md)、[85 个接口与实现](docs/接口路由清单.md)、[数据库设计](docs/数据库设计.md)、[26 张表](docs/数据表清单.md)|
 |output/demo、output/pdf|合成演示文件、软著源程序和说明书草稿|
 |project_optimization|问题台账、独立审查、实验和验收日志|
 
@@ -40,4 +46,4 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\启动开发环境.ps1
 
 ## 交付复查
 
-在有 Git 记录的工作区内执行 tools/package_project.py 生成 dist/ThreeHighs-V1.1.zip 和校验值。工具会比对取材文件和两份 PDF 的散列。修改纳入取材的文件后应先重跑 tools/build_materials.py，并核对手工记录的页码和行数。压缩包不含仓库历史、本地环境、旧截图和用户数据。
+在有 Git 记录的工作区内执行 tools/package_project.py 生成 dist/ThreeHighs-V1.2.zip 和校验值。工具会比对取材文件和两份 PDF 的散列。修改纳入取材的文件后应先重跑 tools/build_materials.py，并核对手工记录的页码和行数。压缩包不含仓库历史、本地环境、旧截图和用户数据。

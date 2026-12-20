@@ -1,4 +1,10 @@
-<view class="page daily-page">
+<view wx:if="{{consentState !== 'ready'}}" class="page">
+  <view class="card">
+    <text class="muted">{{consentState === 'error' ? '无法核验健康数据授权，请检查网络后重试。' : consentState === 'revoked' ? '请重新确认健康数据授权。' : '正在核验健康数据授权…'}}</text>
+    <button wx:if="{{consentState !== 'checking'}}" class="button button-secondary" bindtap="onShow">重新核验</button>
+  </view>
+</view>
+<view wx:else class="page daily-page">
   <view class="daily-header">
     <view>
       <text class="eyebrow-dark">{{selectedDate === todayText ? '今日健康记录' : '历史健康记录'}}</text>
@@ -202,59 +208,119 @@
     <view class="section">
       <view class="section-head">
         <text class="section-title">营养统计</text>
-        <text class="section-note">控糖/控压/控脂</text>
+        <text class="section-note">{{selectedDate}} · 已记录餐食</text>
       </view>
       <view class="card nutrition-card">
         <text wx:if="{{currentRecordId && mealStatus}}" class="section-note">{{mealStatus}}</text>
         <view class="nutrition-row" wx:for="{{records.nutrition}}" wx:key="label">
           <view class="row">
-            <text class="nutrition-label">{{item.label}}</text>
+            <text class="nutrition-label">{{item.label}}<text class="estimate-tag" wx:if="{{item.estimated}}">含估算</text></text>
             <text class="nutrition-value">{{item.value}}</text>
           </view>
-          <view wx:if="{{item.complete}}" class="progress nutrition-progress">
-            <view class="progress-bar {{item.warn ? 'progress-warn' : ''}}" style="{{item.progressStyle}}"></view>
+        </view>
+        <view class="macro-grid" wx:if="{{records.macros.length}}">
+          <view wx:for="{{records.macros}}" wx:key="label">
+            <text class="macro-label">{{item.label}}</text>
+            <text class="macro-value">{{item.value}}</text>
+            <text class="estimate-tag" wx:if="{{item.estimated}}">含估算</text>
           </view>
         </view>
+        <text class="food-note" wx:if="{{records.nutrition.length}}">糖指总糖，盐为钠折算的食盐当量。缺项只计已知小计，估算仅供参考。</text>
       </view>
     </view>
 
     <view class="section">
       <view class="section-head">
         <text class="section-title">三餐记录</text>
-        <text class="section-note">食物与营养</text>
+        <text class="section-note" wx:if="{{currentRecordId}}">已记 {{records.meals.length}} 餐</text>
       </view>
-      <view class="list">
+      <button wx:if="{{!showMealForm}}" class="button" disabled="{{!currentRecordId || savingMeal}}" bindtap="toggleMealForm">{{currentRecordId ? '＋ 补充一餐' : '请先在概览创建当日记录'}}</button>
+      <view wx:else class="card meal-form" id="meal-editor">
+        <view class="row">
+          <text class="section-title">{{mealForm.editingId ? '编辑餐食' : '新增餐食'}}</text>
+          <picker mode="selector" range="{{mealTypeNames}}" value="{{mealForm.typeIndex}}" disabled="{{savingMeal}}" bindchange="chooseMealType">
+            <view class="meal-picker">{{mealForm.meal_name}}  ▾</view>
+          </picker>
+        </view>
+        <text class="food-note">输入名称后会发送到服务端查询食物，填写份量后估算。可先打开全手动关闭查询。手填值优先，清空可恢复估算。</text>
+        <view class="food-block" wx:for="{{mealForm.foods}}" wx:for-item="food" wx:key="uid" id="food-{{food.uid}}">
+          <view class="row">
+            <text class="food-heading">食物 {{index + 1}}</text>
+            <view class="row">
+              <text class="muted">全手动</text>
+              <switch class="food-switch" color="#0f766e" checked="{{food.manualOnly}}" disabled="{{savingMeal}}" data-uid="{{food.uid}}" bindchange="toggleFoodManual"/>
+              <button class="meal-delete" wx:if="{{mealForm.foods.length > 1}}" disabled="{{savingMeal}}" data-uid="{{food.uid}}" bindtap="removeFood">移除</button>
+            </view>
+          </view>
+          <view class="food-inputs">
+            <view>
+              <text class="food-label">名称 · 必填</text>
+              <input maxlength="150" placeholder="例如米饭" value="{{food.name}}" disabled="{{savingMeal}}" data-uid="{{food.uid}}" data-field="name" bindinput="editMealField"/>
+            </view>
+            <view>
+              <text class="food-label">份量</text>
+              <input maxlength="128" placeholder="一碗或 150 g" value="{{food.amount}}" disabled="{{savingMeal}}" data-uid="{{food.uid}}" data-field="amount" bindinput="editMealField"/>
+            </view>
+          </view>
+          <view wx:if="{{food.manualOnly}}" class="food-note">仅保存手填值，留空的项目不会自动补算。</view>
+          <view wx:elif="{{food.pending}}" class="food-note">正在查询食物库…</view>
+          <view wx:elif="{{food.error}}" class="food-result food-warn row">
+            <text>预览失败 · {{food.error}}。可重试或切换全手动。</text>
+            <button class="meal-edit" disabled="{{savingMeal}}" data-uid="{{food.uid}}" bindtap="retryFood">重试</button>
+          </view>
+          <block wx:elif="{{food.result}}">
+            <view class="food-result {{food.result.uncertain ? 'food-warn' : ''}}">
+              <text class="result-title">{{food.result.title}}</text>
+              <text wx:if="{{food.result.detail}}">{{food.result.detail}}</text>
+              <text wx:if="{{food.result.message}}">{{food.result.message}}</text>
+              <text wx:if="{{food.result.uncertain}}">{{food.result.options.length ? '点选下方食物后重新估算。' : '请尝试更具体的名称。'}}未选时只记录名称、份量和手填值。</text>
+            </view>
+            <view class="food-option row" wx:for="{{food.result.options}}" wx:for-item="option" wx:key="id"
+              data-uid="{{food.uid}}" data-id="{{option.id}}" bindtap="selectFood">
+              <view>
+                <text class="meal-name">{{option.name}}</text>
+                <text class="food-note">{{option.source}} {{option.note}}</text>
+              </view>
+              <text class="tag">{{food.foodId === option.id ? '已选' : '选择'}}</text>
+            </view>
+          </block>
+          <button wx:if="{{food.foodId}}" class="rematch-food" disabled="{{savingMeal}}" data-uid="{{food.uid}}" bindtap="clearFoodSelection">清除选择，重新匹配</button>
+          <text class="food-note" wx:if="{{!food.manualOnly && !food.amount}}">份量可留空，留空不估算。</text>
+          <view class="meal-nutrients">
+            <view wx:for="{{nutrients}}" wx:for-item="n" wx:key="key">
+              <view class="row food-label">
+                <text>{{n.label}} · {{n.unit}}</text>
+                <text class="manual-tag" wx:if="{{food.manual[n.key] !== ''}}">手填</text>
+                <text class="estimate-tag" wx:elif="{{food.result && food.result.auto[n.key]}}">估算</text>
+              </view>
+              <input type="digit" placeholder="{{food.result && food.result.auto[n.key] || '待补'}}"
+                placeholder-class="{{food.result && food.result.auto[n.key] ? 'estimated-value' : 'empty-value'}}"
+                value="{{food.manual[n.key]}}" disabled="{{savingMeal}}" data-uid="{{food.uid}}" data-field="{{n.key}}" bindinput="editMealField"/>
+            </view>
+          </view>
+        </view>
+        <button class="button button-secondary add-button" disabled="{{savingMeal || mealForm.foods.length >= 50}}" bindtap="addFood">＋ 再加一种食物（{{mealForm.foods.length}}/50）</button>
+        <button class="button save-button" disabled="{{savingMeal}}" loading="{{savingMeal}}" bindtap="saveMeal">{{mealForm.editingId ? '保存修改' : '保存整餐'}} · {{mealForm.foods.length}} 种食物</button>
+        <button class="button button-secondary cancel-meal-button" disabled="{{savingMeal}}" bindtap="cancelMealEdit">取消编辑</button>
+      </view>
+      <view wx:if="{{records.meals.length}}" class="list meal-history">
         <view class="list-row" wx:for="{{records.meals}}" wx:key="id">
           <view class="row">
             <text class="meal-name">{{item.name}}</text>
-            <text class="tag {{item.tag === '无记录' ? 'tag-danger' : item.tag === '待确认' ? 'tag-warn' : ''}}">{{item.tag}}</text>
+            <view class="meal-actions">
+              <button class="meal-edit" disabled="{{showMealForm || savingMeal}}" data-id="{{item.id}}" bindtap="editMeal">编辑</button>
+              <button class="meal-delete" disabled="{{showMealForm || savingMeal}}" data-id="{{item.id}}" bindtap="deleteMeal">删除</button>
+            </view>
           </view>
-          <text class="meal-text">{{item.text}}</text>
+          <text class="food-note" wx:if="{{!item.history.length}}">暂无食物明细</text>
+          <view class="food-history" wx:for="{{item.history}}" wx:for-item="entry" wx:key="index">
+            <view class="row"><text>{{entry.title}}</text><text class="tag">{{entry.badge}}</text></view>
+            <text class="food-note" wx:if="{{entry.note}}">{{entry.note}}</text>
+          </view>
           <view class="meal-meta">
-            <text>{{item.calories}}</text>
-            <text>糖 {{item.sugar}}</text>
-            <text>盐 {{item.salt}}</text>
+            <text wx:for="{{item.totals}}" wx:for-item="total" wx:key="label">{{total.label}} {{total.value}}</text>
           </view>
-          <view class="meal-actions"><button class="meal-edit" data-id="{{item.id}}" bindtap="editMeal">编辑</button><button class="meal-delete" data-id="{{item.id}}" bindtap="deleteMeal">删除</button></view>
         </view>
-      </view>
-      <button class="button button-secondary add-button" disabled="{{!currentRecordId}}" bindtap="toggleMealForm">{{showMealForm ? '收起表单' : '补充一餐'}}</button>
-      <view class="card meal-form" wx:if="{{showMealForm}}">
-        <picker mode="selector" range="{{mealTypeNames}}" bindchange="chooseMealType"><view class="meal-picker">餐次：{{mealForm.meal_name}}</view></picker>
-        <text class="section-note" wx:if="{{mealForm.otherFoods.length}}">编辑本餐第一种食物，其余食物保留。</text>
-        <input placeholder="食物名称（必填）" value="{{mealForm.food_name}}" data-field="food_name" bindinput="editMealField"/>
-        <input placeholder="分量，例如 1 碗" value="{{mealForm.amount}}" data-field="amount" bindinput="editMealField"/>
-        <view class="meal-nutrients">
-          <input type="digit" placeholder="热量 kcal" value="{{mealForm.calories}}" data-field="calories" bindinput="editMealField"/>
-          <input type="digit" placeholder="糖 g" value="{{mealForm.sugar}}" data-field="sugar" bindinput="editMealField"/>
-          <input type="digit" placeholder="脂肪 g" value="{{mealForm.fat}}" data-field="fat" bindinput="editMealField"/>
-          <input type="digit" placeholder="蛋白质 g" value="{{mealForm.protein_g}}" data-field="protein_g" bindinput="editMealField"/>
-          <input type="digit" placeholder="碳水化合物 g" value="{{mealForm.carbs_g}}" data-field="carbs_g" bindinput="editMealField"/>
-          <input type="digit" placeholder="膳食纤维 g" value="{{mealForm.fiber_g}}" data-field="fiber_g" bindinput="editMealField"/>
-          <input type="digit" placeholder="盐 g" value="{{mealForm.salt}}" data-field="salt" bindinput="editMealField"/>
-        </view>
-        <button class="button save-button" disabled="{{savingMeal}}" loading="{{savingMeal}}" bindtap="saveMeal">{{mealForm.editingId ? '保存修改' : '保存饮食记录'}}</button>
-        <button class="button button-secondary cancel-meal-button" wx:if="{{mealForm.editingId}}" bindtap="cancelMealEdit">取消编辑</button>
       </view>
     </view>
   </block>
@@ -285,15 +351,21 @@
           <text class="legend bp">收缩压</text>
           <text class="legend sugar">空腹血糖</text>
         </view>
-        <view class="chart">
-          <view class="bar-wrap" wx:for="{{records.trendBars}}" wx:key="day">
-            <view class="dual-bars">
-              <view class="bar" style="height: {{item.bp}}rpx;"></view>
-              <view class="bar bar-alt" style="height: {{item.sugar}}rpx;"></view>
+        <text class="muted" wx:if="{{!records.hasTrendBars}}">此范围内收缩压和空腹血糖均缺测。</text>
+        <scroll-view wx:else scroll-x>
+          <view class="chart">
+            <view class="bar-wrap" wx:for="{{records.trendBars}}" wx:key="day">
+              <view class="dual-bars">
+                <view wx:if="{{item.bp !== null}}" class="bar" style="height: {{item.bp}}rpx;"></view>
+                <text wx:else class="bar-missing">—</text>
+                <view wx:if="{{item.sugar !== null}}" class="bar bar-alt" style="height: {{item.sugar}}rpx;"></view>
+                <text wx:else class="bar-missing">—</text>
+              </view>
+              <text class="bar-label">{{item.day}}</text>
             </view>
-            <text class="bar-label">{{item.day}}</text>
           </view>
-        </view>
+          <text class="muted">— 表示该项缺测</text>
+        </scroll-view>
       </view>
     </view>
 

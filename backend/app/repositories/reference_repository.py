@@ -1,39 +1,63 @@
 from __future__ import annotations
 
 from datetime import datetime
-from decimal import Decimal
 
 from app.extensions import db
 from app.models import Announcement, FoodItem, User
+
+FOOD_NUTRIENT_COLUMNS = {
+    "calories": "calories_per_100g",
+    "carbs_g": "carbs_per_100g",
+    "protein_g": "protein_per_100g",
+    "fiber_g": "fiber_per_100g",
+    "fat": "fat_per_100g",
+    "sugar": "sugar_per_100g",
+    "salt": "salt_per_100g",
+}
 
 
 def _now():
     return datetime.now().replace(microsecond=0)
 
 
-def _number(value):
-    if value is None:
-        return 0
-    if isinstance(value, Decimal):
-        return float(value)
-    return value
+def _food_values(payload):
+    values = {key: payload[key] for key in ("name", "category", "unit") if key in payload}
+    for field, column in FOOD_NUTRIENT_COLUMNS.items():
+        if field in payload:
+            values[column] = payload[field]
+    return values
+
+
+def _estimate_reason(row, data):
+    # nutrition imports FOOD_NUTRIENT_COLUMNS, so defer this import until serialization.
+    from app.services.nutrition import _local, key
+
+    if _local(row) is not None:
+        return ""
+    if key(row.unit or "") not in ("100g", "100克"):
+        return "计量单位非每 100 克"
+    if all(data[field] is None for field in FOOD_NUTRIENT_COLUMNS):
+        return "尚未填写营养值"
+    return "演示数据待核实"
 
 
 class FoodRepository:
     @staticmethod
     def serialize(row):
-        return {
+        data = {
             "id": row.id,
             "name": row.name,
             "category": row.category or "",
-            "unit": row.unit or "100g",
-            "calories": _number(row.calories_per_100g),
-            "sugar": _number(row.sugar_per_100g),
-            "fat": _number(row.fat_per_100g),
-            "salt": _number(row.salt_per_100g),
+            "unit": row.unit,
             "created_at": row.created_at.isoformat() if row.created_at else None,
             "updated_at": row.updated_at.isoformat() if row.updated_at else None,
         }
+        for field, column in FOOD_NUTRIENT_COLUMNS.items():
+            value = getattr(row, column)
+            data[field] = float(value) if value is not None else None
+        data["estimate_reason"] = _estimate_reason(row, data)
+        data["can_estimate"] = not data["estimate_reason"]
+        return data
 
     @classmethod
     def list(cls, page, page_size, keyword=None):
@@ -54,17 +78,7 @@ class FoodRepository:
     @classmethod
     def create(cls, payload):
         now = _now()
-        row = FoodItem(
-            name=payload["name"],
-            category=payload.get("category", ""),
-            unit=payload.get("unit", "100g"),
-            calories_per_100g=payload.get("calories", 0),
-            sugar_per_100g=payload.get("sugar", 0),
-            fat_per_100g=payload.get("fat", 0),
-            salt_per_100g=payload.get("salt", 0),
-            created_at=now,
-            updated_at=now,
-        )
+        row = FoodItem(**_food_values(payload), created_at=now, updated_at=now)
         db.session.add(row)
         db.session.commit()
         return cls.serialize(row)
@@ -74,18 +88,8 @@ class FoodRepository:
         row = db.session.get(FoodItem, food_id)
         if row is None:
             return None
-        mappings = {
-            "name": "name",
-            "category": "category",
-            "unit": "unit",
-            "calories": "calories_per_100g",
-            "sugar": "sugar_per_100g",
-            "fat": "fat_per_100g",
-            "salt": "salt_per_100g",
-        }
-        for source, target in mappings.items():
-            if source in payload:
-                setattr(row, target, payload[source])
+        for column, value in _food_values(payload).items():
+            setattr(row, column, value)
         row.updated_at = _now()
         db.session.commit()
         return cls.serialize(row)
@@ -227,13 +231,7 @@ def bootstrap_reference_data(store):
             db.session.add(
                 FoodItem(
                     id=source.get("id"),
-                    name=source["name"],
-                    category=source.get("category", ""),
-                    unit=source.get("unit", "100g"),
-                    calories_per_100g=source.get("calories", 0),
-                    sugar_per_100g=source.get("sugar", 0),
-                    fat_per_100g=source.get("fat", 0),
-                    salt_per_100g=source.get("salt", 0),
+                    **_food_values(source),
                     created_at=_now(),
                     updated_at=_now(),
                 )

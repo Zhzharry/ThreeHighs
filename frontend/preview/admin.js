@@ -189,6 +189,12 @@ async function loadReports() {
   renderPagination("reports", response.data)
 }
 
+const foodNutrients = [
+  ["calories", "热量 (kcal)"], ["carbs_g", "碳水化合物 (g)"],
+  ["protein_g", "蛋白质 (g)"], ["fiber_g", "膳食纤维 (g)"],
+  ["fat", "脂肪 (g)"], ["sugar", "总糖 (g)"], ["salt", "食盐当量 (g)"]
+]
+
 async function loadFoods() {
   const keyword = $("#food-keyword")?.value.trim() || ""
   const pagination = state.pagination.foods
@@ -198,8 +204,15 @@ async function loadFoods() {
   state.foods = response.data.items
   resetSelection("foods")
   $("#foods-body").innerHTML = state.foods.length ? state.foods.map((food) => `
-    <tr><td><input type="checkbox" data-select-item="foods" data-id="${food.id}" aria-label="选择食物 ${escapeHtml(food.name)}" /></td><td class="name-cell"><strong>${escapeHtml(food.name)}</strong><small>ID ${food.id}</small></td><td>${escapeHtml(food.category || "未分类")} / ${escapeHtml(food.unit)}</td><td>${food.calories} kcal</td><td>${food.sugar} g</td><td>${food.fat} g</td><td>${food.salt} g</td><td><div class="row-actions"><button data-action="edit-food" data-id="${food.id}">编辑</button><button class="delete" data-action="delete-food" data-id="${food.id}">删除</button></div></td></tr>
-  `).join("") : '<tr><td class="empty" colspan="8">没有匹配的食物</td></tr>'
+    <tr>
+      <td><input type="checkbox" data-select-item="foods" data-id="${food.id}" aria-label="选择食物 ${escapeHtml(food.name)}" /></td>
+      <td class="name-cell"><strong>${escapeHtml(food.name)}</strong><small>ID ${food.id}</small></td>
+      <td>${escapeHtml(food.category || "未分类")} / ${escapeHtml(food.unit)}
+        ${food.can_estimate === false ? `<small class="food-unit-note">不参与自动换算 · ${escapeHtml(food.estimate_reason)}</small>` : ""}</td>
+      ${foodNutrients.map(([key]) => `<td>${escapeHtml(food[key] ?? "—")}</td>`).join("")}
+      <td><div class="row-actions"><button data-action="edit-food" data-id="${food.id}">编辑</button><button class="delete" data-action="delete-food" data-id="${food.id}">删除</button></div></td>
+    </tr>
+  `).join("") : '<tr><td class="empty" colspan="11">没有匹配的食物</td></tr>'
   updateBatchToolbar("foods")
   renderPagination("foods", response.data)
 }
@@ -240,11 +253,16 @@ function openModal(type, item = null) {
       <label class="wide"><span>用药情况</span><textarea name="medication" maxlength="1000" placeholder="填写当前用药名称和剂量">${escapeHtml(item.medication || "")}</textarea></label>`
   } else if (type === "food") {
     title.textContent = item ? "编辑食物" : "新增食物"
-    subtitle.textContent = "营养数值均按所填单位记录"
-    fields.innerHTML = [
-      ["name", "食物名称", item?.name || "", "text"], ["category", "分类", item?.category || "", "text"], ["unit", "单位", item?.unit || "100g", "text"],
-      ["calories", "热量 kcal", item?.calories ?? 0, "number"], ["sugar", "糖 g", item?.sugar ?? 0, "number"], ["fat", "脂肪 g", item?.fat ?? 0, "number"], ["salt", "盐 g", item?.salt ?? 0, "number"]
-    ].map(([name, label, value, inputType]) => `<label><span>${label}</span><input name="${name}" type="${inputType}" step="0.01" min="0" value="${escapeHtml(value)}" required /></label>`).join("")
+    subtitle.textContent = "默认按每 100 克填写（100g、100 G 或 100克）。其他计量单位可保存，但不参与自动换算。"
+    fields.innerHTML = `
+      <label><span>食物名称</span><input name="name" maxlength="100" value="${escapeHtml(item?.name)}" required /></label>
+      <label><span>分类</span><input name="category" maxlength="50" value="${escapeHtml(item?.category)}" /></label>
+      <label><span>计量单位</span><input name="unit" maxlength="30" value="${escapeHtml(item?.unit ?? "100g")}" required /></label>
+      ${foodNutrients.map(([key, label]) => `
+        <label><span>${label}</span><input name="${key}" type="number" step="0.01" min="0" max="99999"
+          placeholder="未填写" value="${escapeHtml(item?.[key] ?? "")}" /></label>`).join("")}
+      <p class="food-note">${item?.can_estimate === false ? `当前记录不参与自动换算（${escapeHtml(item.estimate_reason)}），保存后重新判断。<br>` : ""}
+        未知项请留空，确认含量为零时填 0。糖填总糖，盐填由钠换算的食盐当量。</p>`
   } else if (type === "announcement") {
     title.textContent = item ? "编辑公告" : "新增公告"
     subtitle.textContent = "发布后可用于健康提醒和系统通知"
@@ -278,7 +296,11 @@ async function submitModal(event) {
     if (response.code === 0) await Promise.all([loadUsers(), loadDashboard()])
   } else if (modalContext.type === "food") {
     const data = Object.fromEntries(formData)
-    for (const key of ["calories", "sugar", "fat", "salt"]) data[key] = Number(data[key])
+    for (const [key] of foodNutrients) {
+      if (data[key] !== "") data[key] = Number(data[key])
+      else if (modalContext.id) data[key] = null
+      else delete data[key]
+    }
     response = await api(modalContext.id ? `/admin/foods/${modalContext.id}` : "/admin/foods", { method: modalContext.id ? "PUT" : "POST", data })
     if (response.code === 0) await loadFoods()
   } else if (modalContext.type === "announcement") {

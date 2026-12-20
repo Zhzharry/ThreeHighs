@@ -13,10 +13,10 @@ import fitz
 
 ROOT = Path(__file__).resolve().parents[1]
 os.chdir(ROOT)
-OUT = Path("output/pdf/V1.1")
+OUT = Path("output/pdf/V1.2")
 OUT.mkdir(exist_ok=True, parents=True)
 DOCS = Path("docs/软著")
-SW = "三高健康管理微信小程序 V1.1"
+SW = "三高健康管理微信小程序 V1.2"
 W, H = A4
 M = 46
 WIDTH = W-2*M
@@ -83,7 +83,7 @@ def wrap(text, size, code=False):
 def design():
     title = "软件设计说明书"
     c = make(title)
-    blocks = (DOCS/(title+"V1.1.md")).read_text("utf8").split("\n## ")[1:]
+    blocks = (DOCS/(title+"V1.2.md")).read_text("utf8").split("\n## ")[1:]
     for page, block in enumerate(blocks,1):
         section, body = block.split("\n",1)
         frame(c,title,page,len(blocks),"系统设计与实现",section)
@@ -119,10 +119,10 @@ def files():
     yield Path("backend/run.py")
     yield from sorted(Path("backend/app").rglob("*.py"))
     yield from sorted(Path("backend/migrations/versions").glob("*.py"))
-    for name in ("server.mjs","common.js","index.html","styles.css","app.js","admin.html","admin.css","admin.js","exercises.js","fitness.js","fitness.css","monitoring.js","monitoring.css"):
+    for name in ("server.mjs","common.js","index.html","styles.css","app.js","admin.html","admin.css","admin.js","exercises.js","fitness.js","fitness.css","monitoring.js","monitoring.css","nutrition.js","nutrition.css"):
         yield Path("frontend/preview")/name
     base = Path("frontend/miniprogram")
-    for name in ("app.js","app.wxss","services/api.js","services/exercises.js"):
+    for name in ("app.js","app.wxss","services/api.js","services/exercises.js","pages/daily/meal.js"):
         yield base/name
     for page in reversed(json.loads((base/"app.json").read_text("utf8"))["pages"]):
         for ext in (".wxss",".wxml",".js"):
@@ -194,4 +194,4 @@ if __name__ == "__main__":
                 assert len(text)>300
                 assert all(x0>7 and x1<W-7 and y0>=5 and y1<H-6 for x0,y0,x1,y1,*_ in page.get_text("blocks"))
             contents+=f"\n- {p.name}　{len(doc)} 页　{digest(p)}\n"
-    (DOCS/"取材核对表V1.1.md").write_text(contents,"utf8")
+    (DOCS/"取材核对表V1.2.md").write_text(contents,"utf8")

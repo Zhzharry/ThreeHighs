@@ -66,3 +66,36 @@ table input[type="checkbox"], .announcement-card input[type="checkbox"] { width:
 .toast { z-index: 60; }
 .login-gate:not([hidden]) ~ .admin-shell { display: none; }
 .login-card a { color: #0f766e; }
+
+body:has(#foods-view.active) { min-width: 960px; }
+#foods-view .toolbar { flex-shrink: 0; }
+#foods-view .panel p, .modal-card .food-note { color: #475569; line-height: 1.6; }
+#foods-view th, #foods-view td { padding-inline: 8px; }
+#foods-view th small { display: block; margin-top: 3px; font-size: 10px; font-weight: 400; }
+#foods-view :is(th, td):nth-child(n+4):nth-child(-n+10) { text-align: right; font-variant-numeric: tabular-nums; }
+.food-unit-note { display: block; margin-top: 4px; color: #92400e; }
+.modal-card .food-note { grid-column: 1 / -1; margin: 0; padding: 10px 12px; border-radius: 8px; background: #f0fdfa; font-size: 12px; }
+
+@media (max-width: 1079px) {
+  body, body:has(#foods-view.active) { min-width: 0; }
+  .admin-shell { display: block; }
+  .sidebar { position: static; height: auto; padding: 12px; }
+  .brand { padding: 0 0 10px; }
+  .sidebar nav { display: flex; overflow-x: auto; margin-top: 10px; }
+  .sidebar nav button { padding: 10px 12px; white-space: nowrap; flex-shrink: 0; }
+  .sidebar nav button i, .sidebar-foot .connection-dot { display: none; }
+  .sidebar-foot { border: 0; padding: 10px 4px 0; display: flex; align-items: center; justify-content: space-between; }
+  .sidebar-foot a { margin-top: 0; }
+  .admin-topbar { height: 76px; padding-inline: 16px; }
+  .admin-topbar h1 { font-size: 20px; }
+  .view { padding: 16px 12px; }
+  .panel > header { flex-wrap: wrap; gap: 12px; padding: 16px; }
+  .toolbar { flex-wrap: wrap; width: 100%; }
+  .toolbar input, .toolbar select { min-width: 96px; flex: 1; width: auto; }
+  .pagination { flex-wrap: wrap; }
+  .modal-backdrop, .login-gate { padding: 12px; grid-template-columns: minmax(0, 1fr); }
+  .modal-fields { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; padding: 16px; }
+  .modal-fields label, .modal-fields input { min-width: 0; }
+  .batch-toolbar { flex-wrap: wrap; }
+  .toast { right: 12px; max-width: calc(100vw - 24px); }
+}
