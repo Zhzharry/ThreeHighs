@@ -2,6 +2,13 @@ from app.extensions import db
 from app.models.types import BIGINT
 
 
+class AdminSession(db.Model):
+    __tablename__ = "admin_sessions"
+
+    id = db.Column(db.String(32), primary_key=True)
+    expires_at = db.Column(db.DateTime, nullable=False, index=True)
+
+
 class User(db.Model):
     __tablename__ = "users"
 
@@ -37,9 +44,7 @@ class HealthProfile(db.Model):
     created_at = db.Column(db.DateTime, nullable=False)
     updated_at = db.Column(db.DateTime, nullable=False)
 
-    __table_args__ = (
-        db.UniqueConstraint("user_id", name="uk_health_profile_user"),
-    )
+    __table_args__ = (db.UniqueConstraint("user_id", name="uk_health_profile_user"),)
 
 
 class UserSettings(db.Model):

@@ -2,6 +2,9 @@
   "name": "three-high-health-miniapp-tools",
   "private": true,
   "scripts": {
+    "test:pages": "node tools/test-daily.cjs && node tools/test-profile.cjs",
+    "test:compile": "node tools/check-mini.cjs",
+    "test:web": "node tools/test-web.cjs",
     "test:miniprogram": "node tools/miniprogram-smoke.cjs"
   },
   "devDependencies": {

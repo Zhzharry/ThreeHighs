@@ -57,34 +57,6 @@
   font-weight: 700;
 }
 
-.context-strip {
-  display: flex;
-  margin-top: 18rpx;
-  padding: 18rpx 8rpx;
-  border: 1rpx solid #e2e8f0;
-  border-radius: 16rpx;
-  background: #ffffff;
-}
-
-.context-item {
-  flex: 1;
-  text-align: center;
-}
-
-.context-value {
-  display: block;
-  color: #111827;
-  font-size: 28rpx;
-  font-weight: 700;
-}
-
-.context-label {
-  display: block;
-  margin-top: 6rpx;
-  color: #64748b;
-  font-size: 21rpx;
-}
-
 .compact-section {
   margin-top: 22rpx;
 }
@@ -156,6 +128,7 @@
 }
 
 .chat-list {
+  height: 510rpx;
   padding: 22rpx 0 4rpx;
 }
 
@@ -308,33 +281,10 @@
   font-weight: 700;
 }
 
-.suggestion-card {
-  margin-bottom: 18rpx;
-}
-
-.suggestion-title,
-.meal-title {
-  color: #111827;
-  font-size: 28rpx;
-  font-weight: 700;
-}
-
-.suggestion-desc,
-.hit-text {
-  display: block;
-  margin-top: 10rpx;
-  color: #374151;
-  font-size: 26rpx;
-  line-height: 38rpx;
-}
-
-.tag-row {
-  display: flex;
-  flex-wrap: wrap;
-  margin: 14rpx -6rpx 0;
-}
-
-.mini-tag {
-  margin: 6rpx;
-  font-size: 20rpx;
-}
+.message-bubble { white-space: pre-wrap; word-break: break-all; }
+.history-row > view { min-width: 0; }
+.history-row.selected { background: #ecfdf5; }
+.history-title, .history-desc { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.send-button[disabled] { color: #64748b; background: #e2e8f0; }
+.send-button { padding: 0; }
+.real-chat-input { min-width: 0; }

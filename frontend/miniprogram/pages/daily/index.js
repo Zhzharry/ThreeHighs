@@ -1,4 +1,3 @@
-const weekText = ["日", "一", "二", "三", "四", "五", "六"]
 const fullWeekText = ["星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六"]
 const monthWeekdays = ["一", "二", "三", "四", "五", "六", "日"]
 const api = require("../../services/api")
@@ -6,50 +5,25 @@ const echarts = require("../../ec-canvas/echarts")
 
 let trendChart = null
 
-const monthCalendar = [
-  { date: "2026-07-27", day: "27", lunar: "十四", outside: true, hasRecord: true, completion: 64 },
-  { date: "2026-07-28", day: "28", lunar: "十五", outside: true, hasRecord: true, completion: 68 },
-  { date: "2026-07-29", day: "29", lunar: "十六", outside: true, hasRecord: true, completion: 70 },
-  { date: "2026-07-30", day: "30", lunar: "十七", outside: true, hasRecord: true, completion: 72 },
-  { date: "2026-07-31", day: "31", lunar: "十八", outside: true, hasRecord: true, completion: 74 },
-  { date: "2026-08-01", day: "1", lunar: "十九", hasRecord: true, completion: 76 },
-  { date: "2026-08-02", day: "2", lunar: "二十", hasRecord: true, completion: 78 },
-  { date: "2026-08-03", day: "3", lunar: "廿一", hasRecord: true, completion: 80 },
-  { date: "2026-08-04", day: "4", lunar: "廿二", hasRecord: true, completion: 82 },
-  { date: "2026-08-05", day: "5", lunar: "廿三", hasRecord: true, completion: 84 },
-  { date: "2026-08-06", day: "6", lunar: "廿四", hasRecord: true, completion: 86 },
-  { date: "2026-08-07", day: "7", lunar: "立秋", hasRecord: true, completion: 88 },
-  { date: "2026-08-08", day: "8", lunar: "廿六", hasRecord: true, completion: 90 },
-  { date: "2026-08-09", day: "9", lunar: "廿七", hasRecord: true, completion: 82 },
-  { date: "2026-08-10", day: "10", lunar: "廿八", hasRecord: true, completion: 84 },
-  { date: "2026-08-11", day: "11", lunar: "廿九", hasRecord: true, completion: 86 },
-  { date: "2026-08-12", day: "12", lunar: "三十", hasRecord: true, completion: 88 },
-  { date: "2026-08-13", day: "13", lunar: "七月", hasRecord: true, completion: 78 },
-  { date: "2026-08-14", day: "14", lunar: "初二", hasRecord: true, completion: 80 },
-  { date: "2026-08-15", day: "15", lunar: "初三", hasRecord: true, completion: 82 },
-  { date: "2026-08-16", day: "16", lunar: "初四", hasRecord: true, completion: 84 },
-  { date: "2026-08-17", day: "17", lunar: "初五", isToday: true, hasRecord: true, completion: 86 },
-  { date: "2026-08-18", day: "18", lunar: "初六", hasRecord: true, completion: 76 },
-  { date: "2026-08-19", day: "19", lunar: "初七", hasRecord: false, completion: 22 },
-  { date: "2026-08-20", day: "20", lunar: "初八", hasRecord: true, completion: 68, muted: true },
-  { date: "2026-08-21", day: "21", lunar: "初九", hasRecord: true, completion: 70 },
-  { date: "2026-08-22", day: "22", lunar: "初十", hasRecord: true, completion: 72 },
-  { date: "2026-08-23", day: "23", lunar: "处暑", hasRecord: true, completion: 74 },
-  { date: "2026-08-24", day: "24", lunar: "十二", hasRecord: true, completion: 78 },
-  { date: "2026-08-25", day: "25", lunar: "十三", hasRecord: true, completion: 80 },
-  { date: "2026-08-26", day: "26", lunar: "十四", hasRecord: true, completion: 82 },
-  { date: "2026-08-27", day: "27", lunar: "十五", hasRecord: true, completion: 84 },
-  { date: "2026-08-28", day: "28", lunar: "十六", hasRecord: true, completion: 86 },
-  { date: "2026-08-29", day: "29", lunar: "十七", hasRecord: true, completion: 88 },
-  { date: "2026-08-30", day: "30", lunar: "十八", hasRecord: true, completion: 90 },
-  { date: "2026-08-31", day: "31", lunar: "十九", hasRecord: true, completion: 84 },
-  { date: "2026-09-01", day: "1", lunar: "二十", outside: true, hasRecord: true, completion: 78 },
-  { date: "2026-09-02", day: "2", lunar: "廿一", outside: true, hasRecord: true, completion: 76 },
-  { date: "2026-09-03", day: "3", lunar: "廿二", outside: true, hasRecord: true, completion: 74 },
-  { date: "2026-09-04", day: "4", lunar: "廿三", outside: true, hasRecord: false, completion: 22 },
-  { date: "2026-09-05", day: "5", lunar: "廿四", outside: true, hasRecord: true, completion: 72 },
-  { date: "2026-09-06", day: "6", lunar: "廿五", outside: true, hasRecord: true, completion: 70 }
-]
+function chinaDay() {
+  return new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10)
+}
+
+function calendarGrid(month, marks = {}) {
+  const first = parseDateText(month + "-01")
+  const offset = (first.getDay() + 6) % 7
+  return Array.from({ length: 42 }, (_, i) => {
+    const d = new Date(first.getFullYear(), first.getMonth(), i - offset + 1)
+    const date = formatDate(d)
+    const mark = marks[date] || {}
+    return { date, day: d.getDate(), outside: date.slice(0, 7) !== month,
+      isToday: date === chinaDay(), muted: !!mark.has_alert, hasRecord: !!mark.has_record,
+      label: mark.has_alert ? "提醒" : mark.has_record ? "已记" : date === chinaDay() ? "今天" : "" }
+  })
+}
+
+const reportLabels = { uploaded: "待识别", recognizing: "识别中", extracting: "提取中",
+  review_pending: "待核对", completed: "已确认", failed: "识别失败", rejected: "已退回" }
 
 function pad(value) {
   return String(value).padStart(2, "0")
@@ -66,18 +40,9 @@ function parseDateText(dateText) {
 
 function getCalendarMeta(dateText) {
   const date = parseDateText(dateText)
-  const item = monthCalendar.find((day) => day.date === dateText)
-  let lunar = item ? item.lunar : ""
-
-  if (item && item.date.startsWith("2026-08") && Number(item.day) >= 13 && item.lunar !== "七月" && item.lunar !== "立秋" && item.lunar !== "处暑") {
-    lunar = `七月${item.lunar}`
-  } else if (item && item.lunar === "七月") {
-    lunar = "七月初一"
-  }
-
   return {
-    title: `${date.getMonth() + 1}月${date.getDate()}日, ${fullWeekText[date.getDay()]}`,
-    lunar
+    title: `${date.getMonth() + 1}月${date.getDate()}日  ${fullWeekText[date.getDay()]}`,
+    lunar: dateText === chinaDay() ? "今天 · 北京时间" : "查看其他日期"
   }
 }
 
@@ -93,28 +58,8 @@ function formatFileSize(size) {
   return `${(size / 1024 / 1024).toFixed(1)} MB`
 }
 
-function buildCalendar(today) {
-  const days = []
-  const start = new Date(today)
-  start.setDate(today.getDate() - 3)
-
-  for (let index = 0; index < 7; index += 1) {
-    const date = new Date(start)
-    date.setDate(start.getDate() + index)
-    days.push({
-      date: formatDate(date),
-      day: pad(date.getDate()),
-      week: weekText[date.getDay()],
-      isToday: formatDate(date) === formatDate(today),
-      hasRecord: index !== 1 && index !== 5,
-      completion: index === 3 ? 86 : index === 1 || index === 5 ? 22 : 68 + index * 3
-    })
-  }
-
-  return days
-}
-
 function getVitalStatus(label, value) {
+  if (value === "-") return { text: "未记录", warn: false }
   const numberValue = Number(value)
 
   if (label === "收缩压" && numberValue >= 140) return { text: "偏高", warn: true }
@@ -124,7 +69,7 @@ function getVitalStatus(label, value) {
   if (label === "空腹血糖" && numberValue >= 6.1) return { text: "预警", warn: true }
   if (label === "餐后血糖" && numberValue >= 7.8) return { text: "关注", warn: true }
 
-  return { text: "可控", warn: false }
+  return { text: "已记录", warn: false }
 }
 
 function mapVitals(vitals = {}) {
@@ -183,7 +128,7 @@ function mapMeals(meals = []) {
     return {
       id: meal.id,
       mealType: meal.meal_type,
-      firstFood: foods[0] || {},
+      firstFood: foods[0] || {}, otherFoods: foods.slice(1),
       name: meal.meal_name,
       text: foods.map((food) => `${food.name}${food.amount ? ` ${food.amount}` : ""}`).join("、") || "暂无食物明细",
       calories: `${Math.round(calories)} kcal`,
@@ -195,11 +140,11 @@ function mapMeals(meals = []) {
 }
 
 function mapPredictions(predictions = []) {
-  return predictions.slice(0, 3).map((item, index) => ({
-    date: index === 0 ? "明日" : index === 1 ? "后天" : `第 ${index + 1} 天`,
-    bp: `${item.systolic_pressure}/${item.diastolic_pressure}`,
-    glucose: item.fasting_glucose,
-    level: item.risk_level === "medium" ? "中风险" : item.risk_level === "high" ? "高风险" : "可控"
+  return predictions.map(item => ({
+    date: shortDate(item.date),
+    bp: (item.systolic_pressure || "—") + "/" + (item.diastolic_pressure || "—"),
+    glucose: item.fasting_glucose || "—",
+    post: item.postprandial_glucose || "—"
   }))
 }
 
@@ -210,10 +155,10 @@ function mapIndicators(indicators = []) {
     indicatorCode: item.indicator_code || "",
     value: String(item.value),
     unit: item.unit || "",
-    range: item.reference_range || "-",
-    status: item.status || item.result_status || "normal",
+    range: item.reference_range || "",
+    status: item.status || item.result_status || "unknown",
     riskLevel: item.risk_level || "low",
-    result: item.status === "high" ? "偏高" : item.status === "low" ? "偏低" : item.status === "abnormal" ? "异常" : "正常"
+    result: ({normal:"正常", high:"偏高", low:"偏低", abnormal:"异常"})[item.status || item.result_status] || "待核对"
   }))
 }
 
@@ -227,7 +172,7 @@ function trendOption(points) {
     animation: true,
     color: ["#0f766e", "#38bdf8", "#f59e0b"],
     tooltip: { trigger: "axis" },
-    legend: { top: 4, data: ["收缩压", "舒张压", "空腹血糖"], textStyle: { color: "#475569", fontSize: 10 } },
+    legend: { top: 4, data: ["收缩压", "舒张压", "空腹血糖", "餐后血糖"], textStyle: { color: "#475569", fontSize: 10 } },
     grid: { left: 42, right: 42, top: 44, bottom: 34 },
     xAxis: {
       type: "category",
@@ -237,25 +182,21 @@ function trendOption(points) {
       axisLine: { lineStyle: { color: "#cbd5e1" } }
     },
     yAxis: [
-      { type: "value", name: "mmHg", min: 60, max: 180, axisLabel: { color: "#64748b", fontSize: 9 }, splitLine: { lineStyle: { color: "#eef2f7" } } },
-      { type: "value", name: "mmol/L", min: 3, max: 12, axisLabel: { color: "#64748b", fontSize: 9 }, splitLine: { show: false } }
+      { type: "value", name: "mmHg", scale: true, axisLabel: { color: "#64748b", fontSize: 9 }, splitLine: { lineStyle: { color: "#eef2f7" } } },
+      { type: "value", name: "mmol/L", scale: true, axisLabel: { color: "#64748b", fontSize: 9 }, splitLine: { show: false } }
     ],
     series: [
-      { name: "收缩压", type: "line", smooth: true, symbolSize: 5, data: points.map((item) => item.systolic_pressure) },
-      { name: "舒张压", type: "line", smooth: true, symbolSize: 5, data: points.map((item) => item.diastolic_pressure) },
-      { name: "空腹血糖", type: "line", yAxisIndex: 1, smooth: true, symbolSize: 5, data: points.map((item) => item.fasting_glucose) }
+      { name: "收缩压", type: "line", smooth: false, symbolSize: 5, data: points.map((item) => item.systolic_pressure) },
+      { name: "舒张压", type: "line", smooth: false, symbolSize: 5, data: points.map((item) => item.diastolic_pressure) },
+      { name: "空腹血糖", type: "line", yAxisIndex: 1, smooth: false, symbolSize: 5, data: points.map((item) => item.fasting_glucose) },
+      { name: "餐后血糖", type: "line", yAxisIndex: 1, symbolSize: 5, data: points.map(item => item.postprandial_glucose) }
     ]
   }
 }
 
-const today = new Date()
-const todayText = formatDate(today)
+let todayText = chinaDay()
 const calendarMeta = getCalendarMeta(todayText)
-
-const baseAlerts = [
-  { id: "local-glucose", title: "空腹血糖偏高", content: "空腹血糖高于建议范围，晚餐主食建议减量。", riskLevel: "medium", isRead: false },
-  { id: "local-pressure", title: "血压需要关注", content: "收缩压接近 140 mmHg，今晚建议低盐饮食并复测。", riskLevel: "medium", isRead: false }
-]
+const emptyVitals = () => ({ systolic_pressure: "", diastolic_pressure: "", fasting_glucose: "", postprandial_glucose: "", weight_kg: "" })
 
 Page({
   data: {
@@ -276,12 +217,11 @@ Page({
     isBackendConnected: false,
     selectedDate: todayText,
     calendarTitle: calendarMeta.title,
-    calendarLunar: calendarMeta.lunar || "七月初五",
-    monthLabel: "2026年8月",
+    calendarLunar: calendarMeta.lunar,
+    monthLabel: "", todayText, taskDirty: false, savingTasks: false, loadingRecord: true, recordError: "",
     showCalendarModal: false,
     activePanel: "overview",
-    completionRate: 86,
-    healthScore: 82,
+    completionRate: 0,
     isSavingVitals: false,
     isSavingNote: false,
     moodOptions: ["平稳", "愉快", "疲惫", "焦虑", "不适"],
@@ -309,14 +249,8 @@ Page({
       fat: "",
       salt: ""
     },
-    calendarDays: buildCalendar(today),
-    monthWeekdays,
-    monthCalendar,
-    monthSummary: [
-      { label: "本月记录", value: "18天" },
-      { label: "连续打卡", value: "6天" },
-      { label: "异常次数", value: "5次" }
-    ],
+    monthWeekdays, monthCalendar: [], monthSummary: [],
+    predictionNote: "正在读取预测数据",
     panels: [
       { key: "overview", name: "概览" },
       { key: "diet", name: "饮食" },
@@ -324,62 +258,7 @@ Page({
       { key: "report", name: "报告" }
     ],
     records: {
-      bloodPressure: "138/86",
-      fastingGlucose: "6.8",
-      postMealGlucose: "8.6",
-      weight: "74",
-      bmi: "25.1",
-      sleep: "6.5h",
-      water: "1500ml",
-      steps: "6200",
-      vitals: [
-        { label: "收缩压", value: "138", unit: "mmHg", status: "偏高", warn: true },
-        { label: "舒张压", value: "86", unit: "mmHg", status: "关注", warn: true },
-        { label: "空腹血糖", value: "6.8", unit: "mmol/L", status: "预警", warn: true },
-        { label: "餐后血糖", value: "8.6", unit: "mmol/L", status: "可控", warn: false }
-      ],
-      forms: [
-        { label: "晨间血压", value: "138/86", unit: "mmHg", placeholder: "输入血压" },
-        { label: "空腹血糖", value: "6.8", unit: "mmol/L", placeholder: "输入血糖" },
-        { label: "餐后血糖", value: "8.6", unit: "mmol/L", placeholder: "输入血糖" },
-        { label: "今日体重", value: "74", unit: "kg", placeholder: "输入体重" }
-      ],
-      meals: [
-        { name: "早餐", text: "燕麦粥、鸡蛋、无糖豆浆", calories: "390 kcal", sugar: "8g", salt: "0.8g", tag: "已记录" },
-        { name: "午餐", text: "糙米饭、清蒸鱼、青菜、番茄汤", calories: "620 kcal", sugar: "18g", salt: "1.9g", tag: "已记录" },
-        { name: "晚餐", text: "杂粮馒头、鸡胸肉、凉拌黄瓜", calories: "410 kcal", sugar: "11g", salt: "1.4g", tag: "待确认" }
-      ],
-      nutrition: [
-        { label: "热量", value: "1420 kcal", progress: 78, progressStyle: "width: 78%;", warn: false },
-        { label: "糖分", value: "52 g", progress: 68, progressStyle: "width: 68%;", warn: false },
-        { label: "脂肪", value: "38 g", progress: 64, progressStyle: "width: 64%;", warn: false },
-        { label: "盐分", value: "4.6 g", progress: 92, progressStyle: "width: 92%;", warn: true }
-      ],
-      tasks: [
-        { id: "bp", name: "晨间血压", done: true },
-        { id: "glucose", name: "空腹血糖", done: true },
-        { id: "meal", name: "三餐饮食", done: true },
-        { id: "night", name: "晚间复测", done: false },
-        { id: "medicine", name: "用药打卡", done: true }
-      ],
-      summaryCards: [
-        { title: "今日小结", desc: "血糖偏高与晚餐主食相关性较强，建议晚餐主食减量并继续饭后步行。" },
-        { title: "记录建议", desc: "今晚补录晚间血压，并在明早继续记录空腹血糖，方便预测模型判断趋势。" }
-      ],
-      trendBars: [
-        { day: "8/11", bp: 112, sugar: 78 },
-        { day: "8/12", bp: 128, sugar: 86 },
-        { day: "8/13", bp: 144, sugar: 104 },
-        { day: "8/14", bp: 136, sugar: 96 },
-        { day: "8/15", bp: 124, sugar: 88 },
-        { day: "8/16", bp: 132, sugar: 100 },
-        { day: "今日", bp: 140, sugar: 110 }
-      ],
-      reports: [
-        { name: "空腹血糖", value: "6.8 mmol/L", range: "3.9-6.1", result: "偏高" },
-        { name: "总胆固醇", value: "5.9 mmol/L", range: "< 5.2", result: "偏高" },
-        { name: "甘油三酯", value: "1.6 mmol/L", range: "< 1.7", result: "正常" }
-      ],
+      vitals: [], meals: [], tasks: [], reports: [], summaryCards: [], nutrition: [],
       uploadOptionsVisible: false,
       hasReportFile: false,
       isRecognizing: false,
@@ -394,24 +273,37 @@ Page({
         confidence: "待计算",
         preview: "点击上传框选择报告图片或直接拍照"
       },
-      uploadHistory: [
-        { name: "体检报告.pdf", type: "PDF", time: "今日 09:20", status: "待复核" },
-        { name: "血脂检查单.jpg", type: "图片", time: "8/12 18:40", status: "已归档" }
-      ],
-      predictionList: [
-        { date: "明日", bp: "136/84", glucose: "6.5", level: "中风险" },
-        { date: "后天", bp: "134/83", glucose: "6.3", level: "关注" },
-        { date: "第 3 天", bp: "132/82", glucose: "6.1", level: "可控" }
-      ],
-      alerts: baseAlerts
+      uploadHistory: [], predictionList: [], alerts: []
     }
   },
   onLoad() {
-    this.loadDailyRecord(todayText)
-    this.loadCalendarMarks(todayText)
+    this.refreshDay()
+    this.loadReportHistory()
+  },
+  onShow() {
+    clearTimeout(this.midnightTimer)
+    this.checkDay()
+  },
+  checkDay() {
+    if (this.data.todayText !== chinaDay()) {
+      if (this.data.savingTasks || this.data.isCreatingRecord || this.data.isSavingVitals || this.data.savingMeal) {
+        this.midnightTimer = setTimeout(() => this.checkDay(), 500)
+        return
+      }
+      this.refreshDay()
+    }
+    const delay = 86400000 - (Date.now() + 8 * 3600000) % 86400000
+    this.midnightTimer = setTimeout(() => this.checkDay(), delay + 100)
+  },
+  onHide() {
+    clearTimeout(this.midnightTimer)
+  },
+  refreshDay() {
+    todayText = chinaDay()
+    this.setData({ todayText, showCalendarModal: false, taskDirty: false })
+    this.applySelectedDate(todayText)
     this.loadTrendData()
     this.loadPredictionData()
-    this.loadReportHistory()
   },
   onReady() {
     this.initTrendChart()
@@ -437,25 +329,28 @@ Page({
     trendChart.setOption(trendOption(this.data.trendPoints), true)
   },
   loadDailyRecord(date) {
+    const sequence = this.recordSequence = (this.recordSequence || 0) + 1
+    this.setData({ loadingRecord: true, recordError: "" })
     const requestTask = date === todayText ? api.getTodayRecord() : api.getDailyRecord(date)
-
-    requestTask.then((response) => {
-      if (response.code !== 0) {
-        this.applyNoRecord(date)
-        return
-      }
-
+    return requestTask.then(response => {
+      if (sequence !== this.recordSequence) return
+      if (response.code === 40401) { this.loadCalendarMarks(date); return this.applyNoRecord(date) }
+      if (response.code !== 0) throw new Error(response.message)
       this.applyDailyPayload(response.data)
-    }).catch(() => {
-      wx.showToast({
-        title: "后端未连接，显示本地演示",
-        icon: "none"
-      })
+      this.loadCalendarMarks(date)
+    }).catch(error => {
+      if (sequence !== this.recordSequence) return
+      this.applyNoRecord(date)
+      this.setData({ recordError: error.message || "读取失败", canCreateRecord: false, isBackendConnected: false })
+    }).finally(() => {
+      if (sequence === this.recordSequence) this.setData({ loadingRecord: false })
     })
   },
+  retryRecord() { this.loadDailyRecord(this.data.selectedDate) },
   applyDailyPayload(payload) {
     const record = payload.record || {}
     const vitals = payload.vitals || {}
+    this.untouchedDemo = new Set(vitals.demo_fields || [])
     const nutrition = payload.nutrition || {}
     const tasks = payload.tasks || []
     const alerts = payload.alerts || []
@@ -471,7 +366,7 @@ Page({
       calendarTitle: meta.title,
       calendarLunar: meta.lunar || "暂无农历信息",
       completionRate: record.completion_rate || 0,
-      healthScore: record.health_score || 82,
+      taskDirty: false, demoMetrics: !!(vitals.demo_fields || []).length,
       noteForm: {
         mood: record.mood || "平稳",
         note: record.note || ""
@@ -496,8 +391,8 @@ Page({
         done: task.is_done
       })),
       "records.summaryCards": [
-        { title: "今日小结", desc: record.summary || "今日记录已从后端读取，继续保持每日打卡。" },
-        { title: "记录建议", desc: "数据已连接 Flask API，后续可替换为 MySQL 中的真实记录。" }
+        { title: "记录进度", desc: `已完成 ${tasks.filter(item => item.is_done).length} / ${tasks.length} 项待办，已填写 ${mapVitals(vitals).filter(v => v.value !== "-").length} / 4 项血压血糖指标。` },
+        { title: "记录提示", desc: record.summary || "缺失的测量值会保留为空。提醒和估算仅供记录参考，不能替代医疗判断。" }
       ],
       "records.alerts": alerts.length ? alerts.map((alert) => ({
         id: alert.id,
@@ -520,7 +415,7 @@ Page({
       calendarLunar: meta.lunar || "暂无农历信息",
       completionRate: 0,
       currentRecordId: null,
-      canCreateRecord: date <= todayText,
+      canCreateRecord: date <= todayText, vitalForm: emptyVitals(), "records.summaryCards": [],
       noteForm: { mood: "平稳", note: "" },
       "records.vitals": mapVitals({}),
       "records.forms": mapForms({}),
@@ -531,53 +426,57 @@ Page({
     })
   },
   loadMeals(recordId) {
-    api.getMeals(recordId).then((response) => {
+    const seq = this.mealSeq = (this.mealSeq || 0) + 1
+    return api.getMeals(recordId).then((response) => {
+      if (seq !== this.mealSeq || recordId !== this.data.currentRecordId) return
       if (response.code !== 0) return
 
       this.setData({
         "records.meals": mapMeals(response.data.meals),
         "records.nutrition": mapNutrition(response.data.summary)
       })
-    })
+    }).catch(() => wx.showToast({ title: "饮食读取失败", icon: "none" }))
   },
   loadCalendarMarks(date) {
     const month = date.slice(0, 7)
-
-    api.getCalendarMarks(month).then((response) => {
-      if (response.code !== 0) return
-
+    this.calendarMonth = month
+    const seq = this.calendarSeq = (this.calendarSeq || 0) + 1
+    this.setData({ monthLabel: month.replace("-", "年") + "月", monthCalendar: calendarGrid(month) })
+    return api.getCalendarMarks(month).then(response => {
+      if (seq !== this.calendarSeq) return
+      if (response.code !== 0) throw new Error(response.message)
       const marks = {}
-      response.data.days.forEach((item) => {
-        marks[item.date] = item
+      let streak = 0, longest = 0
+      const days = response.data.days
+      let previous = 0
+      days.forEach(day => {
+        marks[day.date] = day
+        const dayNum = Number(day.date.slice(-2))
+        streak = day.has_record ? (dayNum === previous + 1 ? streak + 1 : 1) : 0
+        previous = dayNum
+        longest = Math.max(streak, longest)
       })
-
-      const nextCalendar = this.data.monthCalendar.map((item) => {
-        const mark = marks[item.date]
-        if (!mark) return item
-        return {
-          ...item,
-          hasRecord: mark.has_record,
-          completion: mark.completion_rate,
-          muted: mark.has_alert
-        }
-      })
-
-      const currentMonthDays = response.data.days
-      this.setData({
-        monthLabel: `${month.slice(0, 4)}年${Number(month.slice(5, 7))}月`,
-        monthCalendar: nextCalendar,
-        monthSummary: [
-          { label: "本月记录", value: `${currentMonthDays.filter((item) => item.has_record).length}天` },
-          { label: "连续打卡", value: "6天" },
-          { label: "异常次数", value: `${currentMonthDays.filter((item) => item.has_alert).length}次` }
-        ]
-      })
+      const updates = { monthCalendar: calendarGrid(month, marks) }
+      if (this.data.selectedDate.slice(0, 7) === month) updates.monthSummary = [
+        { label: "当月记录", value: days.filter(d => d.has_record).length + "天" },
+        { label: "最长连续", value: longest + "天" },
+        { label: "提醒天数", value: days.filter(d => d.has_alert).length + "天" }
+      ]
+      this.setData(updates)
+    }).catch(() => {
+      if (seq === this.calendarSeq) wx.showToast({ title: "日历标记读取失败", icon: "none" })
     })
   },
+  moveMonth(event) {
+    const date = parseDateText(this.calendarMonth + "-01")
+    date.setMonth(date.getMonth() + Number(event.currentTarget.dataset.step))
+    this.loadCalendarMarks(formatDate(date))
+  },
+  backToday() { this.applySelectedDate(chinaDay()) },
   loadTrendData(range = this.data.trendRange) {
     const requestSequence = (this.trendRequestSequence || 0) + 1
     this.trendRequestSequence = requestSequence
-    this.setData({ trendLoading: true, trendError: "" })
+    this.setData({ trendRange: range, trendLoading: true, trendError: "", trendPoints: [], "records.trendBars": [] })
     api.getVitalsTrend(range).then((response) => {
       if (requestSequence !== this.trendRequestSequence) return
       if (response.code !== 0) throw new Error(response.message || "趋势数据加载失败")
@@ -586,11 +485,11 @@ Page({
 
       this.setData({
         trendRange: range,
-        trendPoints: points,
+        trendPoints: points.some(p => p.systolic_pressure || p.diastolic_pressure || p.fasting_glucose || p.postprandial_glucose) ? points : [],
         "records.trendBars": points.map((item) => ({
           day: item.date === todayText ? "今日" : shortDate(item.date),
-          bp: Math.max(40, Math.round(Number(item.systolic_pressure || 0) * 0.8)),
-          sugar: Math.max(40, Math.round(Number(item.fasting_glucose || 0) * 16))
+          bp: Math.max(0, Math.round(Number(item.systolic_pressure || 0) * 0.8)),
+          sugar: Math.max(0, Math.round(Number(item.fasting_glucose || 0) * 16))
         }))
       }, () => this.renderTrendChart())
     }).catch((error) => {
@@ -609,12 +508,13 @@ Page({
     this.loadTrendData(range)
   },
   loadPredictionData() {
-    api.getVitalsPrediction(3).then((response) => {
-      if (response.code !== 0) return
-
-      this.setData({
-        "records.predictionList": mapPredictions(response.data.predictions)
-      })
+    const seq = this.forecastSeq = (this.forecastSeq || 0) + 1
+    return api.getVitalsPrediction(3).then(response => {
+      if (seq !== this.forecastSeq) return
+      if (response.code !== 0) throw new Error(response.message)
+      this.setData({ predictionNote: response.data.explanation, "records.predictionList": mapPredictions(response.data.predictions) })
+    }).catch(() => {
+      if (seq === this.forecastSeq) this.setData({ predictionNote: "无法获取估计，请稍后重试", "records.predictionList": [] })
     })
   },
   loadReportHistory() {
@@ -627,30 +527,25 @@ Page({
           name: item.file_name,
           type: item.file_name.endsWith(".pdf") ? "PDF" : "图片",
           time: item.report_date,
-          status: item.status === "review_pending" ? "待复核" : "已归档"
+          status: reportLabels[item.status] || item.status
         }))
       })
 
-      if (response.data.items[0]) {
+      if (response.data.items[0] && !this.data.records.hasReportFile && !this.data.reportEditMode) {
         this.loadReportDetail(response.data.items[0].id)
       }
-    })
-  },
-  loadReportIndicators(reportId) {
-    api.getReportIndicators(reportId).then((response) => {
-      if (response.code !== 0) return
-      this.setData({
-        "records.reports": mapIndicators(response.data)
-      })
-    })
+    }).catch(() => wx.showToast({ title: "报告历史读取失败", icon: "none" }))
   },
   openReportDetail(event) {
+    if (this.data.records.isRecognizing || this.data.isSavingReport || this.data.uploadingReport || this.data.reportEditMode) return
     const reportId = Number(event.currentTarget.dataset.id)
     this.loadReportDetail(reportId)
   },
   loadReportDetail(reportId) {
-    Promise.all([api.getReportDetail(reportId), api.getReportIndicators(reportId)]).then(([detailResponse, indicatorResponse]) => {
+    const seq = this.reportSeq = (this.reportSeq || 0) + 1
+    return Promise.all([api.getReportDetail(reportId), api.getReportIndicators(reportId)]).then(([detailResponse, indicatorResponse]) => {
       if (detailResponse.code !== 0 || indicatorResponse.code !== 0) throw new Error("报告详情加载失败")
+      if (seq !== this.reportSeq) return
       const detail = detailResponse.data
       this.setData({
         currentReportDetail: detail,
@@ -660,7 +555,10 @@ Page({
         "records.selectedReport.name": detail.file_name,
         "records.selectedReport.type": detail.file_type === "pdf" ? "PDF" : "图片",
         "records.selectedReport.source": "历史报告",
-        "records.selectedReport.status": detail.status,
+        "records.selectedReport.status": reportLabels[detail.status] || detail.status,
+        "records.selectedReport.state": detail.status,
+        "records.selectedReport.size": detail.report_date,
+        "records.ocrProgress": detail.progress, "records.ocrProgressStyle": "width: " + detail.progress + "%;",
         "records.selectedReport.confidence": detail.confidence == null ? "待计算" : `${Math.round(detail.confidence * 100)}%`,
         "records.selectedReport.preview": detail.summary || "暂无报告摘要",
         "records.reports": mapIndicators(indicatorResponse.data)
@@ -668,7 +566,20 @@ Page({
     }).catch((error) => wx.showToast({ title: error.message, icon: "none" }))
   },
   toggleReportEdit() {
-    this.setData({ reportEditMode: !this.data.reportEditMode })
+    if (this.data.reportEditMode) {
+      this.setData({ reportEditMode: false, "records.reports": this.originalIndicators })
+      return
+    }
+    this.originalIndicators = this.data.records.reports.map(i => ({ ...i }))
+    this.setData({ reportEditMode: true })
+    if (!this.originalIndicators.length) this.addIndicator()
+  },
+  addIndicator() {
+    const item = { name: "", value: "", range: "", unit: "", status: "", result: "请选择" }
+    this.setData({ "records.reports": this.data.records.reports.concat(item) })
+  },
+  removeIndicator(event) {
+    this.setData({ "records.reports": this.data.records.reports.filter((_, i) => i !== Number(event.currentTarget.dataset.index)) })
   },
   editReportIndicator(event) {
     const index = Number(event.currentTarget.dataset.index)
@@ -694,10 +605,13 @@ Page({
       status: item.status,
       risk_level: item.status === "normal" ? "low" : item.riskLevel === "high" ? "high" : "medium"
     }))
+    if (!items.length || items.some(i => !i.status || i.status === "unknown")) return wx.showToast({ title: "请补全指标和状态", icon: "none" })
     this.setData({ isSavingReport: true })
     api.updateReportIndicators(reportId, items).then((response) => {
       if (response.code !== 0) throw new Error(response.message)
-      this.setData({ reportEditMode: false, "records.reports": mapIndicators(response.data) })
+      this.setData({ reportEditMode: false, "records.reports": mapIndicators(response.data), "records.selectedReport.state": "review_pending" })
+      this.loadReportDetail(reportId)
+      this.loadReportHistory()
       wx.showToast({ title: "指标纠正已保存", icon: "success" })
     }).catch((error) => wx.showToast({ title: error.message || "保存失败", icon: "none" }))
       .finally(() => this.setData({ isSavingReport: false }))
@@ -708,16 +622,13 @@ Page({
       wx.showToast({ title: "暂无可确认指标", icon: "none" })
       return
     }
+    if (this.data.records.reports.some(i => i.status === "unknown")) return wx.showToast({title: "请先核对结果状态", icon: "none"})
     api.confirmReport(reportId, "用户已核对报告指标").then((response) => {
       if (response.code !== 0) throw new Error(response.message)
-      this.setData({ currentReportDetail: response.data, "records.selectedReport.status": "completed", "records.selectedReport.preview": response.data.summary })
+      this.setData({ currentReportDetail: response.data, "records.selectedReport.status": "已确认", "records.selectedReport.state": "completed", "records.selectedReport.preview": response.data.summary })
       this.loadReportHistory()
       wx.showToast({ title: "报告已确认", icon: "success" })
     }).catch((error) => wx.showToast({ title: error.message || "确认失败", icon: "none" }))
-  },
-  rerecognizeCurrentReport() {
-    if (!this.data.records.selectedReport.reportId) return
-    this.startOcrDemo()
   },
   deleteCurrentReport() {
     const reportId = this.data.records.selectedReport.reportId
@@ -727,7 +638,7 @@ Page({
       api.deleteReport(reportId).then((response) => {
         if (response.code !== 0) throw new Error(response.message)
         this.setData({
-          currentReportDetail: null,
+          currentReportDetail: null, "records.ocrProgress": 0, "records.ocrProgressStyle": "width: 0%;",
           reportEditMode: false,
           "records.hasReportFile": false,
           "records.reports": [],
@@ -750,24 +661,16 @@ Page({
     })
   },
   applySelectedDate(date) {
-    const selected = this.data.monthCalendar.find((item) => item.date === date) || this.data.calendarDays.find((item) => item.date === date)
-    const hasRecord = selected ? selected.hasRecord : false
-    const completionRate = selected ? selected.completion : 0
+    if (this.data.savingTasks || this.data.isCreatingRecord || this.data.isSavingVitals || this.data.savingMeal) return
+    if (this.data.taskDirty) {
+      wx.showModal({ title: "尚未保存待办", content: "切换日期将放弃本次待办修改。", confirmText: "放弃修改",
+        success: ({ confirm }) => { if (confirm) { this.setData({ taskDirty: false }); this.applySelectedDate(date) } } })
+      return
+    }
     const meta = getCalendarMeta(date)
-    const nextData = {
-      selectedDate: date,
-      calendarTitle: meta.title,
-      calendarLunar: meta.lunar || "暂无农历信息",
-      completionRate,
-      "records.meals[2].tag": hasRecord ? "待确认" : "无记录",
-      "records.alerts": hasRecord ? baseAlerts : [{ id: "incomplete", title: "记录不完整", content: "这一天还没有完整记录，可补录饮食、血压、血糖和用药。", riskLevel: "low", isRead: true }]
-    }
-
-    if (this.data.records.tasks[3]) {
-      nextData["records.tasks[3].done"] = false
-    }
-
-    this.setData(nextData)
+    this.setData({ selectedDate: date, showCalendarModal: false, calendarTitle: meta.title,
+      calendarLunar: meta.lunar, showMealForm: false, completionRate: 0, currentRecordId: null,
+      vitalForm: emptyVitals(), "records.meals": [], "records.nutrition": [], monthSummary: [] })
     this.loadDailyRecord(date)
   },
   createSelectedRecord() {
@@ -789,6 +692,7 @@ Page({
     })
   },
   openCalendarModal() {
+    this.loadCalendarMarks(this.data.selectedDate)
     this.setData({
       showCalendarModal: true
     })
@@ -818,32 +722,28 @@ Page({
   },
   editVital(event) {
     const field = event.currentTarget.dataset.field
+    this.untouchedDemo?.delete(field)
     this.setData({ [`vitalForm.${field}`]: event.detail.value })
   },
   saveVitals() {
     if (!this.data.currentRecordId || this.data.isSavingVitals) return
     const form = this.data.vitalForm
-    const systolic = Number(form.systolic_pressure)
-    const diastolic = Number(form.diastolic_pressure)
-    const fasting = Number(form.fasting_glucose)
-    const postprandial = Number(form.postprandial_glucose)
-    const weight = Number(form.weight_kg)
-    if (systolic < 60 || systolic > 260 || diastolic < 30 || diastolic > 160 || fasting < 1 || fasting > 40 || postprandial < 1 || postprandial > 40 || weight < 20 || weight > 300) {
-      wx.showToast({ title: "请检查录入数值范围", icon: "none" })
-      return
+    const payload = {}
+    for (const field of Object.keys(form)) {
+      if (String(form[field]).trim() === "" || this.untouchedDemo?.has(field)) continue
+      const value = Number(form[field])
+      if (!Number.isFinite(value)) return wx.showToast({ title: "请填写有效数字", icon: "none" })
+      payload[field] = value
     }
+    if (!Object.keys(payload).length) return wx.showToast({ title: "请至少填写一项", icon: "none" })
+    if (this.data.taskDirty) return wx.showToast({ title: "请先保存待办", icon: "none" })
     this.setData({ isSavingVitals: true })
-    api.updateVitals(this.data.currentRecordId, {
-      systolic_pressure: systolic,
-      diastolic_pressure: diastolic,
-      fasting_glucose: fasting,
-      postprandial_glucose: postprandial,
-      weight_kg: weight
-    }).then((response) => {
+    api.updateVitals(this.data.currentRecordId, payload).then((response) => {
       if (response.code !== 0) throw new Error(response.message)
       wx.showToast({ title: "今日指标已保存", icon: "success" })
       this.loadDailyRecord(this.data.selectedDate)
       this.loadTrendData()
+      this.loadPredictionData()
     }).catch((error) => {
       wx.showToast({ title: error.message || "保存失败", icon: "none" })
     }).finally(() => this.setData({ isSavingVitals: false }))
@@ -873,6 +773,7 @@ Page({
     if (!alert || alert.isRead || typeof alert.id !== "number") return
     api.markAlertRead(alert.id).then((response) => {
       if (response.code !== 0) throw new Error(response.message)
+      if (this.data.records.alerts[index]?.id !== alert.id) return
       this.setData({ [`records.alerts[${index}].isRead`]: true })
       wx.showToast({ title: "已标记为已读", icon: "success" })
     }).catch((error) => wx.showToast({ title: error.message || "操作失败", icon: "none" }))
@@ -895,6 +796,7 @@ Page({
     this.setData({ "mealForm.meal_type": types[index], "mealForm.meal_name": names[index] })
   },
   saveMeal() {
+    if (this.data.savingMeal) return
     const form = this.data.mealForm
     if (!this.data.currentRecordId || !form.food_name.trim()) {
       wx.showToast({ title: "请输入食物名称", icon: "none" })
@@ -910,8 +812,9 @@ Page({
         sugar: Number(form.sugar || 0),
         fat: Number(form.fat || 0),
         salt: Number(form.salt || 0)
-      }]
+      }, ...(form.otherFoods || [])]
     }
+    this.setData({ savingMeal: true })
     const requestTask = form.editingId
       ? api.updateMeal(form.editingId, payload)
       : api.addMeal(this.data.currentRecordId, payload)
@@ -924,6 +827,7 @@ Page({
       this.loadMeals(this.data.currentRecordId)
       wx.showToast({ title: form.editingId ? "饮食已更新" : "饮食已保存", icon: "success" })
     }).catch((error) => wx.showToast({ title: error.message || "保存失败", icon: "none" }))
+      .finally(() => this.setData({ savingMeal: false }))
   },
   editMeal(event) {
     const mealId = Number(event.currentTarget.dataset.id)
@@ -933,7 +837,7 @@ Page({
     this.setData({
       showMealForm: true,
       mealForm: {
-        editingId: meal.id,
+        editingId: meal.id, otherFoods: meal.otherFoods,
         meal_type: meal.mealType || "extra",
         meal_name: meal.name,
         food_name: food.name || "",
@@ -966,70 +870,52 @@ Page({
     this.setData({
       [`records.tasks[${index}].name`]: event.detail.value
     })
-    this.queueTaskTemplateSync()
+    this.setData({ taskDirty: true })
   },
-  toggleTaskDone(event) {
+  async toggleTaskDone(event) {
+    if (this.data.taskDirty || this.data.savingTasks) return wx.showToast({ title: "请先保存待办", icon: "none" })
     const index = Number(event.currentTarget.dataset.index)
     const task = this.data.records.tasks[index]
-    const nextDone = !task.done
-
-    this.setData({
-      [`records.tasks[${index}].done`]: nextDone
-    })
-
-    if (typeof task.id === "number") {
-      api.updateDailyTask(task.id, { is_done: nextDone }).then((response) => {
-        if (response.code !== 0) {
-          this.setData({
-            [`records.tasks[${index}].done`]: task.done
-          })
-        }
-      })
-    }
+    if (!task || this.data.selectedDate !== chinaDay()) return
+    this.setData({ savingTasks: true })
+    try {
+      const response = await api.updateDailyTask(task.id, { is_done: !task.done })
+      if (response.code !== 0) throw new Error(response.message)
+      if (this.data.records.tasks[index]?.id !== task.id) return
+      const tasks = this.data.records.tasks.map((t, i) => i === index ? { ...t, done: !t.done } : t)
+      const count = tasks.filter(t => t.done).length
+      this.setData({ "records.tasks": tasks, completionRate: Math.round(count * 100 / tasks.length),
+        "records.summaryCards[0].desc": `已完成 ${count} / ${tasks.length} 项待办。` })
+    } catch (error) { wx.showToast({ title: error.message || "打卡失败", icon: "none" }) }
+    finally { this.setData({ savingTasks: false }) }
   },
   addTaskItem() {
-    const nextTasks = this.data.records.tasks.concat({
-      id: `custom-${Date.now()}`,
-      name: "新增待办",
-      done: false
-    })
-
-    this.setData({
-      "records.tasks": nextTasks
-    })
-    this.queueTaskTemplateSync()
+    this.setData({ "records.tasks": [...this.data.records.tasks, { id: "new-" + Date.now(), name: "", done: false }], taskDirty: true })
   },
   deleteTaskItem(event) {
-    const index = Number(event.currentTarget.dataset.index)
-    const nextTasks = this.data.records.tasks.filter((_, itemIndex) => itemIndex !== index)
-
-    this.setData({
-      "records.tasks": nextTasks
-    })
-    this.queueTaskTemplateSync()
+    if (this.data.records.tasks.length <= 1) return wx.showToast({ title: "至少保留一项", icon: "none" })
+    this.setData({ "records.tasks": this.data.records.tasks.filter((_, i) => i !== Number(event.currentTarget.dataset.index)), taskDirty: true })
   },
-  queueTaskTemplateSync() {
-    if (this.taskSyncTimer) {
-      clearTimeout(this.taskSyncTimer)
-    }
-
-    this.taskSyncTimer = setTimeout(() => {
-      const items = this.data.records.tasks
-        .filter((task) => task.name)
-        .map((task, index) => ({
-          task_name: task.name,
-          sort_order: index + 1
-        }))
-
-      api.updateTaskTemplate({
-        effective_date: this.data.selectedDate,
-        items
-      }).then((response) => {
-        if (response.code === 0) {
-          this.loadDailyRecord(this.data.selectedDate)
-        }
-      })
-    }, 700)
+  async saveTaskTemplate() {
+    const effective = this.data.selectedDate
+    if (effective !== chinaDay() || this.data.savingTasks || !this.data.taskDirty) return
+    const items = this.data.records.tasks.map((t, i) => ({ task_name: t.name.trim(), sort_order: i + 1 }))
+    if (items.some(i => !i.task_name)) return wx.showToast({ title: "请填写待办名称", icon: "none" })
+    this.setData({ savingTasks: true })
+    try {
+      const response = await api.updateTaskTemplate({ effective_date: effective, items })
+      if (response.code !== 0) throw new Error(response.message)
+      if (effective !== this.data.selectedDate) return
+      const fresh = await api.getDailyTasks(this.data.currentRecordId)
+      if (fresh.code !== 0) throw new Error(fresh.message)
+      if (effective !== this.data.selectedDate) return
+      const tasks = fresh.data.map(t => ({ id: t.id, name: t.task_name, done: t.is_done }))
+      const count = tasks.filter(t => t.done).length
+      this.setData({ "records.tasks": tasks, taskDirty: false, completionRate: Math.round(100 * count / tasks.length),
+        "records.summaryCards[0].desc": `已完成 ${count} / ${tasks.length} 项待办。` })
+      wx.showToast({ title: "待办已从今天生效", icon: "success" })
+    } catch (error) { wx.showToast({ title: error.message || "保存失败，请重试", icon: "none" }) }
+    finally { this.setData({ savingTasks: false }) }
   },
   toggleUploadOptions() {
     this.setData({
@@ -1042,6 +928,9 @@ Page({
       this.ocrTimer = null
     }
 
+    if (this.data.uploadingReport || this.data.records.isRecognizing || this.data.reportEditMode) return
+    this.reportSeq = (this.reportSeq || 0) + 1
+    this.setData({ "records.reports": [], uploadingReport: true, reportEditMode: false })
     const filePath = file.tempFilePath || ""
     const pathParts = filePath.split("/")
     const fallbackName = reportType === "PDF" ? "体检报告.pdf" : source === "拍照" ? "拍照体检报告.jpg" : "体检报告图片.jpg"
@@ -1074,6 +963,7 @@ Page({
       }
 
       this.setData({
+        "records.selectedReport.state": "uploaded",
         "records.selectedReport.reportId": response.data.report_id,
         "records.selectedReport.status": "待识别",
         "records.selectedReport.preview": "已上传到后端，点击开始识别后读取 OCR 进度"
@@ -1082,9 +972,9 @@ Page({
     }).catch(() => {
       this.setData({
         "records.selectedReport.status": "上传失败",
-        "records.selectedReport.preview": "后端未连接，请确认 localhost:5000 已启动"
+        "records.selectedReport.preview": "后端未连接，请检查网络和服务地址"
       })
-    })
+    }).finally(() => this.setData({ uploadingReport: false }))
   },
   chooseAlbumReport() {
     wx.chooseMedia({
@@ -1132,104 +1022,48 @@ Page({
       fail: () => wx.showToast({ title: "未选择 PDF", icon: "none" })
     })
   },
-  startOcrDemo() {
-    if (!this.data.records.hasReportFile) {
-      wx.showToast({
-        title: "请先上传报告",
-        icon: "none"
-      })
-      return
+  async startRecognition() {
+    const id = this.data.records.selectedReport.reportId
+    if (!id || this.data.records.isRecognizing || this.data.reportEditMode) return
+    this.setData({ "records.isRecognizing": true, "records.ocrProgress": 0,
+      "records.ocrProgressStyle": "width: 0%;", "records.selectedReport.status": "识别中",
+      "records.selectedReport.preview": "正在读取报告，请稍候" })
+    const poll = async () => {
+      try {
+        const resp = await api.getReportProgress(id)
+        if (!this.data.records.isRecognizing || this.data.records.selectedReport.reportId !== id || this.disposed) return
+        if (resp.code === 0) {
+          const progress = resp.data.progress
+          this.setData({ "records.ocrProgress": progress, "records.ocrProgressStyle": "width: " + progress + "%;" })
+        }
+      } catch (_) { /* Final status is returned by the recognition request. */ }
+      if (!this.disposed && this.data.records.isRecognizing) this.ocrTimer = setTimeout(poll, 900)
     }
-
-    const reportId = this.data.records.selectedReport.reportId
-    if (!reportId) {
-      wx.showToast({
-        title: "请等待文件上传完成",
-        icon: "none"
-      })
-      return
+    this.ocrTimer = setTimeout(poll, 450)
+    try {
+      const resp = await api.startReportRecognize(id)
+      if (resp.code !== 0) throw new Error(resp.message)
+      if (this.disposed) return
+      const success = resp.data.status === "review_pending"
+      wx.showToast({ title: success ? "请核对识别结果" : "未识别，可手动录入", icon: "none" })
+      this.loadReportHistory()
+    } catch (error) {
+      wx.showToast({ title: error.message || "请求失败，请检查报告状态", icon: "none" })
+    } finally {
+      clearTimeout(this.ocrTimer)
+      if (!this.disposed) {
+        this.setData({ "records.isRecognizing": false })
+        this.loadReportDetail(id)
+      }
     }
-
-    if (this.ocrTimer) {
-      clearInterval(this.ocrTimer)
-      this.ocrTimer = null
-    }
-
-    this.setData({
-      "records.isRecognizing": true,
-      "records.ocrProgress": 8,
-      "records.ocrProgressStyle": "width: 8%;",
-      "records.reports": [],
-      "records.selectedReport.status": "识别中",
-      "records.selectedReport.confidence": "计算中",
-      "records.selectedReport.preview": "正在请求后端 OCR 识别接口"
-    })
-
-    api.startReportRecognize(reportId).then((startResponse) => {
-      if (startResponse.code !== 0) throw new Error(startResponse.message || "识别启动失败")
-      this.ocrTimer = setInterval(() => {
-        api.getReportProgress(reportId).then((response) => {
-          if (response.code !== 0) throw new Error(response.message || "识别进度查询失败")
-          const progress = Number(response.data.progress || 0)
-          const done = progress >= 100 || ["review_pending", "completed"].includes(response.data.status)
-          const nextData = {
-            "records.ocrProgress": progress,
-            "records.ocrProgressStyle": `width: ${Math.max(0, Math.min(progress, 100))}%;`,
-            "records.selectedReport.status": done ? "识别完成" : "识别中",
-            "records.selectedReport.preview": response.data.message || "正在提取报告指标"
-          }
-
-          if (done) {
-            clearInterval(this.ocrTimer)
-            this.ocrTimer = null
-            nextData["records.isRecognizing"] = false
-            nextData["records.selectedReport.confidence"] = "92%"
-            this.loadReportIndicators(reportId)
-            this.loadReportHistory()
-            wx.showToast({
-              title: "OCR 识别完成",
-              icon: "success"
-            })
-          }
-
-          this.setData(nextData)
-        }).catch((error) => {
-          clearInterval(this.ocrTimer)
-          this.ocrTimer = null
-          this.setData({
-            "records.isRecognizing": false,
-            "records.selectedReport.status": "识别失败",
-            "records.selectedReport.preview": error.message || "识别进度查询失败"
-          })
-        })
-      }, 800)
-    }).catch((error) => {
-      this.setData({
-        "records.isRecognizing": false,
-        "records.selectedReport.status": "识别失败",
-        "records.selectedReport.preview": error.message || "识别启动失败"
-      })
-      wx.showToast({ title: error.message || "识别启动失败", icon: "none" })
-    })
   },
   onUnload() {
-    if (this.ocrTimer) {
-      clearInterval(this.ocrTimer)
-      this.ocrTimer = null
-    }
-    if (this.taskSyncTimer) {
-      clearTimeout(this.taskSyncTimer)
-      this.taskSyncTimer = null
-    }
+    this.disposed = true
+    clearTimeout(this.ocrTimer)
+    clearTimeout(this.midnightTimer)
     if (trendChart) {
       trendChart.dispose()
       trendChart = null
     }
-  },
-  showDemoToast() {
-    wx.showToast({
-      title: "静态 demo，后续接入 API 保存",
-      icon: "none"
-    })
   }
 })

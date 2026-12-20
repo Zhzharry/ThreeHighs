@@ -1,73 +1,81 @@
 <view class="page mine-page">
-  <view class="mine-hero">
-    <button class="avatar avatar-button" open-type="chooseAvatar" bindchooseavatar="chooseAvatar" loading="{{isUploadingAvatar}}">
-      <image wx:if="{{user.avatarUrl}}" src="{{user.avatarUrl}}" mode="aspectFill" />
-      <text wx:else>{{user.avatar}}</text>
-    </button>
-    <view class="mine-info">
-      <text class="mine-name">{{user.name}}</text>
-      <text class="mine-meta">年龄：{{user.age}} 岁</text>
-      <text class="mine-meta">电话：{{user.phone}}</text>
-    </view>
-  </view>
-
-  <view class="section">
-    <view class="section-head">
-      <text class="section-title">个人资料</text>
-      <text class="section-note">头像、昵称与联系方式</text>
-    </view>
-    <view class="account-form">
-      <label class="account-field">
-        <text>昵称</text>
-        <input type="nickname" value="{{profileForm.nickname}}" maxlength="30" data-field="nickname" bindinput="editUserField" placeholder="请输入昵称" />
-      </label>
-      <label class="account-field">
-        <text>手机号</text>
-        <input type="number" value="{{profileForm.phone}}" maxlength="11" data-field="phone" bindinput="editUserField" placeholder="请输入手机号" />
-      </label>
-    </view>
-    <button class="button save-button profile-save-button {{isProfileDirty ? 'active' : 'inactive'}}" bindtap="saveUserProfile" loading="{{isSavingProfile || isUploadingAvatar}}" disabled="{{!isProfileDirty || isSavingProfile || isUploadingAvatar}}">保存个人资料</button>
-    <text wx:if="{{isProfileDirty}}" class="pending-note">资料已修改，保存后才会同步到后端。</text>
-    <text class="permission-note">正式获取微信头像、昵称或手机号仍需原项目管理员配置对应权限；当前可使用微信头像选择器并手工维护资料。</text>
-  </view>
-
-  <view class="section">
-    <view class="section-head">
-      <text class="section-title">健康档案摘要</text>
-      <text class="section-note">{{isBackendConnected ? '已连接后端 API' : '可编辑'}}</text>
-    </view>
-    <view class="profile-grid editable-profile">
-      <view class="profile-cell {{index > 3 ? 'wide' : ''}}" wx:for="{{profileItems}}" wx:key="label">
-        <text class="profile-label">{{item.label}}</text>
-        <input
-          class="profile-input"
-          value="{{item.value}}"
-          data-index="{{index}}"
-          bindinput="editProfileItem"
-          disabled="{{item.readonly}}"
-          placeholder="请输入{{item.label}}"
-        />
+  <view wx:if="{{loading}}" class="card muted">正在加载个人资料…</view>
+  <button wx:if="{{loadError}}" class="button button-secondary" bindtap="loadMineData">资料加载失败，点击重试</button>
+  <block wx:if="{{!loading && profileItems.length}}">
+    <view class="mine-hero">
+      <button class="avatar avatar-button" open-type="chooseAvatar" bindchooseavatar="chooseAvatar" disabled="{{isSavingProfile}}" aria-label="选择头像">
+        <image wx:if="{{profileForm.avatarUrl}}" src="{{profileForm.avatarUrl}}" mode="aspectFill" />
+        <text wx:else>{{user.avatar}}</text>
+      </button>
+      <view class="mine-info">
+        <text class="mine-name">{{user.name}}</text>
+        <text class="mine-meta">年龄：{{user.age ? user.age + ' 岁' : '未填写'}}</text>
+        <text class="mine-meta">手机：{{user.phone || '未填写'}}</text>
       </view>
     </view>
-    <button class="button save-button health-save-button {{isHealthProfileDirty ? 'active' : 'inactive'}}" bindtap="saveHealthProfile" loading="{{isSavingHealthProfile}}" disabled="{{!isHealthProfileDirty || isSavingHealthProfile}}">保存健康档案</button>
-  </view>
+
+    <view class="section">
+      <view class="section-head">
+        <text class="section-title">个人资料</text>
+        <text class="section-note">点头像可更换</text>
+        <text wx:if="{{profileForm.avatarUrl !== user.avatarUrl}}" class="setting-value" bindtap="resetAvatar">撤销更改</text>
+        <text wx:elif="{{user.avatarUrl}}" class="setting-value" bindtap="removeAvatar">移除头像</text>
+      </view>
+      <view class="account-form">
+        <label class="account-field">
+          <text>昵称</text>
+          <input type="nickname" value="{{profileForm.nickname}}" maxlength="30" data-field="nickname" disabled="{{isSavingProfile}}" bindinput="editUserField" bindblur="editUserField" placeholder="可选微信昵称或手动填写" />
+        </label>
+        <label class="account-field">
+          <text>{{user.phone ? '更换手机' : '手机号'}}</text>
+          <input type="number" value="{{profileForm.phone}}" maxlength="11" data-field="phone" disabled="{{isSavingProfile}}" bindinput="editUserField" placeholder="{{user.phone ? '留空保留 ' + user.phone : '选填 11 位手机号'}}" />
+        </label>
+      </view>
+      <button class="button save-button profile-save-button {{isProfileDirty && !isSavingProfile ? 'active' : 'inactive'}}" bindtap="saveUserProfile" loading="{{isSavingProfile}}" disabled="{{!isProfileDirty || isSavingProfile}}">{{isSavingProfile ? '保存中' : '保存个人资料'}}</button>
+      <text wx:if="{{isProfileDirty}}" class="pending-note">有未保存的修改，保存后生效。</text>
+    </view>
+
+    <view class="section">
+      <view class="section-head">
+        <text class="section-title">健康档案</text>
+        <text class="section-note">保存后自动计算 BMI</text>
+      </view>
+      <view class="profile-grid">
+        <view class="profile-cell {{index > 3 ? 'wide' : ''}}" wx:for="{{profileItems}}" wx:key="key">
+          <text class="profile-label">{{item.label}}</text>
+          <text wx:if="{{item.readonly}}" class="profile-value">{{profileItems[2].value && profileItems[3].value ? item.value || '待计算' : '请填写身高和体重'}}</text>
+          <picker wx:elif="{{item.options}}" range="{{item.options}}" value="{{item.selected}}" data-index="{{index}}" bindchange="editProfileItem" disabled="{{isSavingHealthProfile}}">
+            <view class="profile-input">{{item.value || '未填写'}} ▾</view>
+          </picker>
+          <checkbox-group wx:elif="{{item.choices}}" class="chronic-options" data-index="{{index}}" bindchange="editProfileItem">
+            <label wx:for="{{item.choices}}" wx:for-item="choice" wx:key="code">
+              <checkbox value="{{choice.code}}" checked="{{choice.checked}}" color="#0f766e" disabled="{{isSavingHealthProfile}}" />{{choice.label}}
+            </label>
+          </checkbox-group>
+          <input wx:else class="profile-input" type="{{item.type || 'text'}}" value="{{item.value}}" data-index="{{index}}" bindinput="editProfileItem" disabled="{{isSavingHealthProfile}}" placeholder="选填" maxlength="{{item.type ? 7 : 1000}}" />
+        </view>
+      </view>
+      <button class="button save-button health-save-button {{isHealthProfileDirty && !isSavingHealthProfile ? 'active' : 'inactive'}}" bindtap="saveHealthProfile" loading="{{isSavingHealthProfile}}" disabled="{{!isHealthProfileDirty || isSavingHealthProfile}}">{{isSavingHealthProfile ? '保存中' : '保存健康档案'}}</button>
+    </view>
+  </block>
 
   <view class="section">
     <view class="section-head">
       <text class="section-title">提醒与设置</text>
     </view>
-    <view class="list settings-form">
+    <button wx:if="{{settingsError}}" class="button button-secondary" bindtap="loadSettings">提醒设置加载失败，点击重试</button>
+    <view wx:elif="{{settingValues}}" class="list settings-form">
       <view class="list-row menu-row">
         <view><text class="menu-title">异常预警推送</text><text class="menu-desc">指标异常时接收提醒</text></view>
-        <switch color="#0f766e" checked="{{settingValues.alert_push_enabled}}" bindchange="toggleAlertPush" />
+        <switch color="#0f766e" checked="{{settingValues.alert_push_enabled}}" data-field="alert_push_enabled" bindchange="saveSettings" disabled="{{isSavingSettings}}" />
       </view>
       <view class="list-row menu-row">
         <view><text class="menu-title">每日记录提醒</text><text class="menu-desc">按设定时间提醒健康打卡</text></view>
-        <switch color="#0f766e" checked="{{settingValues.daily_record_reminder_enabled}}" bindchange="toggleDailyReminder" />
+        <switch color="#0f766e" checked="{{settingValues.daily_record_reminder_enabled}}" data-field="daily_record_reminder_enabled" bindchange="saveSettings" disabled="{{isSavingSettings}}" />
       </view>
       <view class="list-row menu-row {{settingValues.daily_record_reminder_enabled ? '' : 'disabled-row'}}">
         <text class="menu-title">提醒时间</text>
-        <picker mode="time" value="{{settingValues.daily_record_reminder_time}}" disabled="{{!settingValues.daily_record_reminder_enabled}}" bindchange="changeReminderTime">
+        <picker mode="time" value="{{settingValues.daily_record_reminder_time}}" disabled="{{isSavingSettings || !settingValues.daily_record_reminder_enabled}}" data-field="daily_record_reminder_time" bindchange="saveSettings">
           <view class="time-picker">{{settingValues.daily_record_reminder_time}}</view>
         </picker>
       </view>
@@ -77,7 +85,6 @@
   <view class="section">
     <view class="section-head">
       <text class="section-title">隐私与账号安全</text>
-      <text class="section-note">{{consentStatus.required_complete ? '授权已记录' : '待确认'}}</text>
     </view>
     <view class="list privacy-list">
       <view class="list-row menu-row" data-type="privacy" bindtap="openLegalDocument">
@@ -87,12 +94,11 @@
         <view><text class="menu-title">用户服务协议</text><text class="menu-desc">服务范围、用户责任与医疗免责声明</text></view><text class="menu-arrow">›</text>
       </view>
       <view class="list-row menu-row" bindtap="openConsentCenter">
-        <view><text class="menu-title">健康数据授权</text><text class="menu-desc">{{consentStatus.required_complete ? '当前版本已确认' : '需要完成授权确认'}}</text></view><text class="consent-state {{consentStatus.required_complete ? 'accepted' : ''}}">{{consentStatus.required_complete ? '已同意' : '待确认'}}</text>
+        <view><text class="menu-title">健康数据授权</text><text class="menu-desc">{{consentStatus.required_complete ? '当前版本已确认' : '查看授权状态或重新授权'}}</text></view><text class="consent-state {{consentStatus.required_complete ? 'accepted' : ''}}">{{consentLabel}}</text>
       </view>
       <view class="list-row menu-row" bindtap="openDataRights">
-        <view><text class="menu-title">我的数据副本</text><text class="menu-desc">查看数据范围并导出JSON文件</text></view><text class="menu-arrow">›</text>
+        <view><text class="menu-title">数据副本与撤回授权</text><text class="menu-desc">导出个人数据或管理健康数据授权</text></view><text class="menu-arrow">›</text>
       </view>
     </view>
-    <text class="permission-note">协议内容当前为项目实现稿；正式发布前必须补充真实运营主体、联系方式、数据保留和注销规则。</text>
   </view>
 </view>

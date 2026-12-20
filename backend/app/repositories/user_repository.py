@@ -52,6 +52,9 @@ class UserRepository:
         if user is None and unionid:
             user = User.query.filter_by(unionid=unionid).one_or_none()
 
+        if user is not None and (user.status != 1 or user.role != "user"):
+            return user
+
         if user is None:
             suffix = openid[-6:] if len(openid) >= 6 else openid
             user = User(
@@ -100,15 +103,17 @@ class UserRepository:
 
     @staticmethod
     def record_login_event(user_id, success, failure_code, request_id, client_ip_hash):
-        db.session.add(UserLoginEvent(
-            user_id=user_id,
-            login_method="wechat",
-            success=bool(success),
-            failure_code=str(failure_code or "")[:32] or None,
-            request_id=str(request_id)[:64],
-            client_ip_hash=str(client_ip_hash)[:64],
-            created_at=_now(),
-        ))
+        db.session.add(
+            UserLoginEvent(
+                user_id=user_id,
+                login_method="wechat",
+                success=bool(success),
+                failure_code=str(failure_code or "")[:32] or None,
+                request_id=str(request_id)[:64],
+                client_ip_hash=str(client_ip_hash)[:64],
+                created_at=_now(),
+            )
+        )
         db.session.commit()
 
     @staticmethod
@@ -133,8 +138,12 @@ class UserRepository:
         )
         return {
             "versions": versions,
-            "privacy_policy_accepted": bool(row and row.privacy_policy_version == versions["privacy_policy"]),
-            "user_agreement_accepted": bool(row and row.user_agreement_version == versions["user_agreement"]),
+            "privacy_policy_accepted": bool(
+                row and row.privacy_policy_version == versions["privacy_policy"]
+            ),
+            "user_agreement_accepted": bool(
+                row and row.user_agreement_version == versions["user_agreement"]
+            ),
             "health_data_consent": bool(
                 row
                 and row.health_data_consent
@@ -271,7 +280,7 @@ class UserRepository:
         }
 
     @classmethod
-    def update_profile(cls, payload, user_id=1):
+    def update_profile(cls, payload, user_id=1, commit=True):
         user = db.session.get(User, user_id)
         if user is None:
             return None
@@ -286,11 +295,12 @@ class UserRepository:
             profile.age = payload["age"]
             profile.updated_at = _now()
         user.updated_at = _now()
-        db.session.commit()
+        if commit:
+            db.session.commit()
         return cls.user_summary(user_id, masked_phone=True)
 
     @classmethod
-    def update_health_profile(cls, payload, user_id=1):
+    def update_health_profile(cls, payload, user_id=1, commit=True):
         if db.session.get(User, user_id) is None:
             return None
         profile = cls._profile(user_id, create=True)
@@ -300,9 +310,14 @@ class UserRepository:
         if "chronic_types" in payload:
             profile.chronic_types = list(payload["chronic_types"])
             if "disease_type" not in payload:
-                profile.disease_type = " + ".join(
-                    DISEASE_LABELS[item] for item in profile.chronic_types if item in DISEASE_LABELS
-                ) or "暂无"
+                profile.disease_type = (
+                    " + ".join(
+                        DISEASE_LABELS[item]
+                        for item in profile.chronic_types
+                        if item in DISEASE_LABELS
+                    )
+                    or "暂无"
+                )
         if "medications" in payload:
             profile.medication = payload["medications"]
         if "medication" in payload:
@@ -311,8 +326,11 @@ class UserRepository:
         weight = float(profile.weight_kg or 0)
         if height and weight:
             profile.bmi = round(weight / ((height / 100) ** 2), 1)
+        else:
+            profile.bmi = None
         profile.updated_at = _now()
-        db.session.commit()
+        if commit:
+            db.session.commit()
         return cls._serialize_health_profile(profile)
 
     @classmethod
@@ -332,7 +350,11 @@ class UserRepository:
         if db.session.get(User, user_id) is None:
             return None
         row = cls._settings(user_id, create=True)
-        for key in ("alert_push_enabled", "daily_record_reminder_enabled", "daily_record_reminder_time"):
+        for key in (
+            "alert_push_enabled",
+            "daily_record_reminder_enabled",
+            "daily_record_reminder_time",
+        ):
             if key in payload:
                 setattr(row, key, payload[key])
         row.updated_at = _now()
@@ -345,23 +367,38 @@ class UserRepository:
         if keyword:
             query = query.filter(or_(User.username.contains(keyword), User.phone.contains(keyword)))
         total = query.count()
-        rows = query.order_by(User.created_at.desc(), User.id.desc()).offset(
-            (page - 1) * page_size
-        ).limit(page_size).all()
+        rows = (
+            query.order_by(User.created_at.desc(), User.id.desc())
+            .offset((page - 1) * page_size)
+            .limit(page_size)
+            .all()
+        )
+        profiles = (
+            {
+                row.user_id: row
+                for row in HealthProfile.query.filter(
+                    HealthProfile.user_id.in_([user.id for user in rows])
+                )
+            }
+            if rows
+            else {}
+        )
         items = []
         for user in rows:
-            profile = cls._profile(user.id)
-            items.append({
-                "id": user.id,
-                "nickname": user.username,
-                "age": profile.age if profile else None,
-                "phone": _mask_phone(user.phone or ""),
-                "chronic_types": list(profile.chronic_types or []) if profile else [],
-                "status": user.status,
-                "login_count": int(user.login_count or 0),
-                "last_login_at": user.last_login_at.isoformat() if user.last_login_at else None,
-                "created_at": user.created_at.isoformat() if user.created_at else None,
-            })
+            profile = profiles.get(user.id)
+            items.append(
+                {
+                    "id": user.id,
+                    "nickname": user.username,
+                    "age": profile.age if profile else None,
+                    "phone": _mask_phone(user.phone or ""),
+                    "chronic_types": list(profile.chronic_types or []) if profile else [],
+                    "status": user.status,
+                    "login_count": int(user.login_count or 0),
+                    "last_login_at": user.last_login_at.isoformat() if user.last_login_at else None,
+                    "created_at": user.created_at.isoformat() if user.created_at else None,
+                }
+            )
         return {"items": items, "page": page, "page_size": page_size, "total": total}
 
     @classmethod
@@ -401,17 +438,25 @@ class UserRepository:
         if "age" in payload:
             account_payload["age"] = payload["age"]
         if account_payload:
-            cls.update_profile(account_payload, user_id)
-        for key in ("gender", "age", "height_cm", "weight_kg", "chronic_types", "medical_history", "medication"):
+            cls.update_profile(account_payload, user_id, commit=False)
+        for key in (
+            "gender",
+            "age",
+            "height_cm",
+            "weight_kg",
+            "chronic_types",
+            "medical_history",
+            "medication",
+        ):
             if key in payload:
                 profile_payload[key] = payload[key]
         if profile_payload:
-            cls.update_health_profile(profile_payload, user_id)
+            cls.update_health_profile(profile_payload, user_id, commit=False)
         if "status" in payload and user.status != payload["status"]:
             user.status = payload["status"]
             user.token_version = int(user.token_version or 1) + 1
             user.updated_at = _now()
-            db.session.commit()
+        db.session.commit()
         return cls.admin_user_detail(user_id)
 
     @staticmethod
@@ -441,7 +486,16 @@ def bootstrap_user_data(store):
 
     source_profile = store.health_profile
     profile = UserRepository._profile(user_id, create=True)
-    for key in ("gender", "age", "height_cm", "weight_kg", "bmi", "disease_type", "medical_history", "medication"):
+    for key in (
+        "gender",
+        "age",
+        "height_cm",
+        "weight_kg",
+        "bmi",
+        "disease_type",
+        "medical_history",
+        "medication",
+    ):
         setattr(profile, key, source_profile.get(key))
     profile.chronic_types = list(source_profile.get("chronic_types", []))
     profile.created_at = profile.created_at or now
@@ -450,7 +504,9 @@ def bootstrap_user_data(store):
     source_settings = store.settings
     settings = UserRepository._settings(user_id, create=True)
     settings.alert_push_enabled = source_settings.get("alert_push_enabled", True)
-    settings.daily_record_reminder_enabled = source_settings.get("daily_record_reminder_enabled", True)
+    settings.daily_record_reminder_enabled = source_settings.get(
+        "daily_record_reminder_enabled", True
+    )
     settings.daily_record_reminder_time = source_settings.get("daily_record_reminder_time", "20:30")
     settings.created_at = settings.created_at or now
     settings.updated_at = now

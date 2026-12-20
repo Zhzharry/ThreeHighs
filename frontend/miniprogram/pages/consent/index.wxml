@@ -1,6 +1,6 @@
 <view class="page consent-page">
   <view class="consent-hero">
-    <text class="consent-eyebrow">首次使用确认</text>
+    <text class="consent-eyebrow">{{firstUse ? '首次使用确认' : '健康数据授权'}}</text>
     <text class="consent-title">守护你的健康数据</text>
     <text class="consent-desc">在记录血压、血糖、体检报告等敏感健康信息前，请阅读并确认以下内容。</text>
   </view>
@@ -11,22 +11,49 @@
     <view class="data-tags"><text>身份信息</text><text>健康指标</text><text>体检报告</text><text>使用记录</text></view>
   </view>
 
+  <view wx:if="{{firstUse && !complete}}" class="optional-profile">
+    <text class="card-title">头像和昵称（选填）</text>
+    <text class="card-desc">留空即可跳过，也可以稍后在「我的」中设置。</text>
+    <view class="profile-row">
+      <button open-type="chooseAvatar" bindchooseavatar="chooseAvatar" disabled="{{isSaving}}" class="avatar" aria-label="选择头像">
+        <image wx:if="{{avatar}}" src="{{avatar}}" mode="aspectFill" />
+        <text wx:else>选头像</text>
+      </button>
+      <input type="nickname" maxlength="30" value="{{nickname}}" bindinput="editNickname" bindblur="editNickname" disabled="{{isSaving}}" placeholder="选用微信昵称或手动填写" />
+      <text wx:if="{{avatar}}" bindtap="clearAvatar" class="document-link">移除</text>
+    </view>
+  </view>
+  <text wx:if="{{loading}}" class="consent-tip">正在查询授权状态…</text>
+  <block wx:elif="{{loadError}}">
+    <text class="consent-error">{{loadError}}</text>
+    <button class="button consent-button" bindtap="loadConsent">重新加载</button>
+  </block>
+  <block wx:elif="{{complete && !isSaving}}">
+    <text class="card-title consent-tip">已确认当前版本的协议和健康数据授权</text>
+    <view class="profile-row">
+      <text class="document-link" data-type="agreement" bindtap="openDocument">用户服务协议</text>
+      <text class="document-link" data-type="privacy" bindtap="openDocument">隐私政策</text>
+    </view>
+    <button class="button consent-button" bindtap="finish">完成</button>
+  </block>
+  <block wx:else>
   <checkbox-group bindchange="changeConsent" class="consent-options">
     <label class="consent-option">
-      <checkbox value="agreement" color="#0f766e" />
+      <checkbox disabled="{{isSaving}}" value="agreement" color="#0f766e" />
       <view><text>我已阅读并同意</text><text class="document-link" data-type="agreement" catchtap="openDocument">《用户服务协议》</text></view>
     </label>
     <label class="consent-option">
-      <checkbox value="privacy" color="#0f766e" />
+      <checkbox disabled="{{isSaving}}" value="privacy" color="#0f766e" />
       <view><text>我已阅读并同意</text><text class="document-link" data-type="privacy" catchtap="openDocument">《隐私政策》</text></view>
     </label>
     <label class="consent-option">
-      <checkbox value="health" color="#0f766e" />
+      <checkbox disabled="{{isSaving}}" value="health" color="#0f766e" />
       <view><text>我同意为健康管理目的处理血压、血糖、血脂、体检报告、病史和用药等敏感个人信息。</text></view>
     </label>
   </checkbox-group>
 
-  <text class="consent-tip">不同意不会写入新的健康数据。你可以先阅读文档，再决定是否继续使用。</text>
-  <text wx:if="{{loadError}}" class="consent-error">{{loadError}}</text>
-  <button class="button consent-button" bindtap="submitConsent" loading="{{isSaving}}" disabled="{{acceptedValues.length !== 3 || isSaving}}">同意并进入小程序</button>
+  <text class="consent-tip">请逐项阅读并确认以上三项。暂不授权也可以导出已有数据。</text>
+  <button class="button consent-button" bindtap="submitConsent" loading="{{isSaving}}" disabled="{{acceptedValues.length !== 3 || isSaving}}">{{isSaving ? '正在保存' : review ? '确认授权并返回' : '同意并进入小程序'}}</button>
+  </block>
+  <button wx:if="{{!fromRights}}" class="button button-secondary consent-button" bindtap="openRights" disabled="{{isSaving}}">数据副本与撤回授权</button>
 </view>

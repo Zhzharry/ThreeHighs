@@ -16,9 +16,7 @@ class DailyRecord(db.Model):
     created_at = db.Column(db.DateTime, nullable=False)
     updated_at = db.Column(db.DateTime, nullable=False)
 
-    __table_args__ = (
-        db.UniqueConstraint("user_id", "record_date", name="uk_daily_user_date"),
-    )
+    __table_args__ = (db.UniqueConstraint("user_id", "record_date", name="uk_daily_user_date"),)
 
 
 class VitalRecord(db.Model):
@@ -33,12 +31,11 @@ class VitalRecord(db.Model):
     postprandial_glucose = db.Column(db.Numeric(4, 1))
     weight_kg = db.Column(db.Numeric(5, 2))
     measured_at = db.Column(db.DateTime)
+    demo_fields = db.Column(db.JSON(none_as_null=True))
     remark = db.Column(db.String(255))
     created_at = db.Column(db.DateTime, nullable=False)
 
-    __table_args__ = (
-        db.UniqueConstraint("daily_record_id", name="uk_vital_daily_record"),
-    )
+    __table_args__ = (db.UniqueConstraint("daily_record_id", name="uk_vital_daily_record"),)
 
 
 class MealRecord(db.Model):
@@ -129,7 +126,9 @@ class DailyTask(db.Model):
     user_id = db.Column(BIGINT, db.ForeignKey("users.id"), nullable=False)
     record_date = db.Column(db.Date, nullable=False)
     template_id = db.Column(BIGINT, db.ForeignKey("daily_task_templates.id"), nullable=False)
-    template_item_id = db.Column(BIGINT, db.ForeignKey("daily_task_template_items.id"), nullable=False)
+    template_item_id = db.Column(
+        BIGINT, db.ForeignKey("daily_task_template_items.id"), nullable=False
+    )
     task_name_snapshot = db.Column(db.String(100), nullable=False)
     is_done = db.Column(db.Boolean, default=False)
     completed_at = db.Column(db.DateTime)

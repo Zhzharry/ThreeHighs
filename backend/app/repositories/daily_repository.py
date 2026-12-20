@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import calendar
 import json
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 from decimal import Decimal
 
 from app.extensions import db
@@ -13,7 +13,9 @@ MEAL_NAMES = {"breakfast": "早餐", "lunch": "午餐", "dinner": "晚餐", "ext
 
 
 def _now():
-    return datetime.now().replace(microsecond=0)
+    from app.services.demo_store import CN_TZ
+
+    return datetime.now(CN_TZ).replace(tzinfo=None, microsecond=0)
 
 
 def _datetime(value, fallback=None):
@@ -55,30 +57,52 @@ class DailyRepository:
 
     @classmethod
     def get_by_date(cls, record_date, user_id=1):
-        return DailyRecord.query.filter_by(user_id=user_id, record_date=_date(record_date)).one_or_none()
+        return DailyRecord.query.filter_by(
+            user_id=user_id, record_date=_date(record_date)
+        ).one_or_none()
 
     @staticmethod
     def get_by_id(record_id, user_id=1):
         return DailyRecord.query.filter_by(id=record_id, user_id=user_id).one_or_none()
 
+    @staticmethod
+    def lock_user(user_id):
+        # Serialize first inserts too, when there is no daily row to lock yet.
+        connection = db.session.connection()
+        if connection.dialect.name == "sqlite":
+            if not connection.connection.driver_connection.in_transaction:
+                connection.exec_driver_sql("BEGIN IMMEDIATE")
+        else:
+            db.session.query(User.id).filter_by(id=user_id).with_for_update().one()
+
     @classmethod
-    def get_or_create(cls, record_date, user_id=1, create=True):
-        row = cls.get_by_date(record_date, user_id)
-        if row is None and create:
+    def get_or_create(cls, record_date, user_id=1, create=True, *, exclusive=False):
+        if not create:
+            return cls.get_by_date(record_date, user_id)
+        cls.lock_user(user_id)
+        row = (
+            DailyRecord.query.filter_by(user_id=user_id, record_date=_date(record_date))
+            .populate_existing()
+            .with_for_update()
+            .one_or_none()
+        )
+        if row is not None and exclusive:
+            return None
+        if row is None:
             now = _now()
             row = DailyRecord(
                 user_id=user_id,
                 record_date=_date(record_date),
                 completion_rate=0,
-                health_score=82,
-                summary="今日血糖略高，建议晚餐减少主食。",
+                health_score=None,
+                summary="",
                 note="",
-                mood="平稳",
+                mood="",
                 created_at=now,
                 updated_at=now,
             )
             db.session.add(row)
-            db.session.commit()
+            db.session.flush()
         return row
 
     @classmethod
@@ -109,23 +133,32 @@ class DailyRepository:
         _, last_day = calendar.monthrange(month_start.year, month_start.month)
         start = date(month_start.year, month_start.month, 1)
         end = date(month_start.year, month_start.month, last_day)
-        rows = DailyRecord.query.filter(
-            DailyRecord.user_id == user_id,
-            DailyRecord.record_date.between(start, end),
-        ).all()
-        by_date = {row.record_date.isoformat(): row for row in rows}
-        alert_dates = {
-            row.record_date.isoformat() for row in HealthAlert.query.filter(
+        has_alert = (
+            db.session.query(HealthAlert.id)
+            .filter(
                 HealthAlert.user_id == user_id,
-                HealthAlert.record_date.between(start, end),
-            ).all()
-        }
-        days = [{
-            "date": value,
-            "has_record": True,
-            "completion_rate": row.completion_rate or 0,
-            "has_alert": value in alert_dates,
-        } for value, row in sorted(by_date.items())]
+                HealthAlert.record_date == DailyRecord.record_date,
+            )
+            .exists()
+        )
+        rows = (
+            db.session.query(DailyRecord.record_date, DailyRecord.completion_rate, has_alert)
+            .filter(
+                DailyRecord.user_id == user_id,
+                DailyRecord.record_date.between(start, end),
+            )
+            .order_by(DailyRecord.record_date)
+            .all()
+        )
+        days = [
+            {
+                "date": day.isoformat(),
+                "has_record": True,
+                "completion_rate": rate or 0,
+                "has_alert": bool(alert),
+            }
+            for day, rate, alert in rows
+        ]
         return {"month": month, "days": days}
 
     @staticmethod
@@ -140,6 +173,7 @@ class DailyRepository:
             "fasting_glucose": _number(row.fasting_glucose),
             "postprandial_glucose": _number(row.postprandial_glucose),
             "weight_kg": _number(row.weight_kg),
+            "demo_fields": row.demo_fields or [],
             "measured_at": row.measured_at.isoformat() if row.measured_at else None,
             "remark": row.remark or "",
         }
@@ -151,24 +185,46 @@ class DailyRepository:
 
     @classmethod
     def update_vital(cls, record_id, payload, user_id=1):
-        record = cls.get_by_id(record_id, user_id)
+        cls.lock_user(user_id)
+        record = (
+            DailyRecord.query.filter_by(id=record_id, user_id=user_id)
+            .with_for_update()
+            .one_or_none()
+        )
         if record is None:
             return None, None
-        row = VitalRecord.query.filter_by(daily_record_id=record_id, user_id=user_id).one_or_none()
+        if (
+            "measured_at" in payload
+            and _datetime(payload["measured_at"]).date() != record.record_date
+        ):
+            raise ValueError("测量日期与记录不符")
+        row = (
+            VitalRecord.query.filter_by(daily_record_id=record_id, user_id=user_id)
+            .with_for_update()
+            .one_or_none()
+        )
         if row is None:
             row = VitalRecord(daily_record_id=record_id, user_id=user_id, created_at=_now())
             db.session.add(row)
         for key in (
-            "systolic_pressure", "diastolic_pressure", "fasting_glucose",
-            "postprandial_glucose", "weight_kg", "remark",
+            "systolic_pressure",
+            "diastolic_pressure",
+            "fasting_glucose",
+            "postprandial_glucose",
+            "weight_kg",
+            "remark",
         ):
             if key in payload:
                 setattr(row, key, payload[key])
+        if row.demo_fields:
+            row.demo_fields = [k for k in row.demo_fields if k not in payload]
         if "measured_at" in payload:
             row.measured_at = _datetime(payload["measured_at"])
-        elif row.measured_at is None:
+        elif row.measured_at is None and record.record_date == _now().date():
             row.measured_at = _now()
-        db.session.commit()
+        # Commit together with this user's alert changes.
+        db.session.flush()
+        db.session.refresh(row)
         return cls.serialize_record(record), cls.serialize_vital(row)
 
     @staticmethod
@@ -190,31 +246,48 @@ class DailyRepository:
 
     @staticmethod
     def _nutrition(foods):
-        totals = {"calories": 0.0, "sugar": 0.0, "fat": 0.0, "salt": 0.0}
+        totals = dict.fromkeys(("calories", "sugar", "fat", "salt"), Decimal(0))
         for food in foods:
             for key in totals:
-                totals[key] += float(food.get(key, 0) or 0)
-        return totals
+                totals[key] += Decimal(str(food.get(key, 0) or 0))
+        return {key: value.quantize(Decimal("0.01")) for key, value in totals.items()}
 
-    @classmethod
-    def nutrition_summary(cls, record_id, user_id=1):
-        rows = MealRecord.query.filter_by(daily_record_id=record_id, user_id=user_id).all()
-        totals = {"calories": 0.0, "sugar": 0.0, "fat": 0.0, "salt": 0.0}
-        for row in rows:
-            values = cls._nutrition(cls._foods(row))
-            for key in totals:
-                totals[key] += values[key]
+    @staticmethod
+    def _summary(values):
+        calories, sugar, fat, salt = values
         return {
-            "calories": round(totals["calories"]),
-            "sugar": round(totals["sugar"], 1),
-            "fat": round(totals["fat"], 1),
-            "salt": round(totals["salt"], 1),
+            "calories": round(calories or 0),
+            "sugar": float(round(sugar or 0, 1)),
+            "fat": float(round(fat or 0, 1)),
+            "salt": float(round(salt or 0, 1)),
         }
 
     @classmethod
+    def nutrition_summary(cls, record_id, user_id=1):
+        values = (
+            db.session.query(
+                db.func.sum(MealRecord.calories),
+                db.func.sum(MealRecord.sugar_g),
+                db.func.sum(MealRecord.fat_g),
+                db.func.sum(MealRecord.salt_g),
+            )
+            .filter_by(daily_record_id=record_id, user_id=user_id)
+            .one()
+        )
+        return cls._summary(values)
+
+    @classmethod
     def get_meals(cls, record_id, user_id=1):
-        rows = MealRecord.query.filter_by(daily_record_id=record_id, user_id=user_id).order_by(MealRecord.id).all()
-        return {"meals": [cls.serialize_meal(row) for row in rows], "summary": cls.nutrition_summary(record_id, user_id)}
+        rows = (
+            MealRecord.query.filter_by(daily_record_id=record_id, user_id=user_id)
+            .order_by(MealRecord.id)
+            .all()
+        )
+        totals = [
+            sum(getattr(row, key) or 0 for row in rows)
+            for key in ("calories", "sugar_g", "fat_g", "salt_g")
+        ]
+        return {"meals": [cls.serialize_meal(row) for row in rows], "summary": cls._summary(totals)}
 
     @classmethod
     def add_meal(cls, record_id, payload, user_id=1):
@@ -243,13 +316,17 @@ class DailyRepository:
 
     @classmethod
     def update_meal(cls, meal_id, payload, user_id=1):
-        row = MealRecord.query.filter_by(id=meal_id, user_id=user_id).one_or_none()
+        cls.lock_user(user_id)
+        row = (
+            MealRecord.query.filter_by(id=meal_id, user_id=user_id).with_for_update().one_or_none()
+        )
         if row is None:
             return None
-        if "meal_type" in payload:
+        if "meal_type" in payload and row.meal_type != payload["meal_type"]:
             row.meal_type = payload["meal_type"]
+            row.meal_name = MEAL_NAMES[row.meal_type]
         if "meal_name" in payload:
-            row.meal_name = payload["meal_name"]
+            row.meal_name = payload["meal_name"] or MEAL_NAMES[row.meal_type]
         if "foods" in payload:
             foods = payload["foods"]
             totals = cls._nutrition(foods)
@@ -262,40 +339,14 @@ class DailyRepository:
         db.session.commit()
         return cls.serialize_meal(row)
 
-    @staticmethod
-    def delete_meal(meal_id, user_id=1):
-        row = MealRecord.query.filter_by(id=meal_id, user_id=user_id).one_or_none()
-        if row is None:
-            return False
-        db.session.delete(row)
-        db.session.commit()
-        return True
-
     @classmethod
-    def trends(cls, range_value="7d", user_id=1):
-        days = {"7d": 7, "30d": 30, "90d": 90}.get(range_value, 7)
-        end = date.today()
-        start = end - timedelta(days=days - 1)
-        rows = db.session.query(DailyRecord, VitalRecord).outerjoin(
-            VitalRecord,
-            (VitalRecord.daily_record_id == DailyRecord.id) & (VitalRecord.user_id == user_id),
-        ).filter(
-            DailyRecord.user_id == user_id,
-            DailyRecord.record_date.between(start, end),
-        ).all()
-        by_date = {record.record_date: vital for record, vital in rows}
-        points = []
-        for offset in range(days - 1, -1, -1):
-            current = end - timedelta(days=offset)
-            vital = by_date.get(current)
-            base = 130 + (days - offset) % 8
-            points.append({
-                "date": current.isoformat(),
-                "systolic_pressure": vital.systolic_pressure if vital and vital.systolic_pressure is not None else base,
-                "diastolic_pressure": vital.diastolic_pressure if vital and vital.diastolic_pressure is not None else 82 + base % 5,
-                "fasting_glucose": _number(vital.fasting_glucose) if vital and vital.fasting_glucose is not None else round(6.0 + (base % 6) * 0.1, 1),
-            })
-        return {"range": range_value, "points": points}
+    def delete_meal(cls, meal_id, user_id=1):
+        cls.lock_user(user_id)
+        deleted = MealRecord.query.filter_by(id=meal_id, user_id=user_id).delete(
+            synchronize_session=False
+        )
+        db.session.commit()
+        return deleted == 1
 
 
 def bootstrap_daily_data(store):
@@ -323,9 +374,17 @@ def bootstrap_daily_data(store):
         if row is None:
             row = VitalRecord(id=int(source["id"]), daily_record_id=int(record_id), user_id=1)
             db.session.add(row)
-        for key in ("systolic_pressure", "diastolic_pressure", "fasting_glucose", "postprandial_glucose", "weight_kg", "remark"):
+        for key in (
+            "systolic_pressure",
+            "diastolic_pressure",
+            "fasting_glucose",
+            "postprandial_glucose",
+            "weight_kg",
+            "remark",
+        ):
             if key in source:
                 setattr(row, key, source[key])
+        row.demo_fields = source.get("demo_fields")
         row.measured_at = _datetime(source.get("measured_at"))
         row.created_at = _datetime(source.get("created_at"), row.measured_at)
 
@@ -335,12 +394,21 @@ def bootstrap_daily_data(store):
                 continue
             foods = source.get("foods", [])
             totals = DailyRepository._nutrition(foods)
-            db.session.add(MealRecord(
-                id=int(source["id"]), daily_record_id=int(record_id), user_id=1,
-                meal_type=source.get("meal_type", "extra"),
-                meal_name=source.get("meal_name") or MEAL_NAMES.get(source.get("meal_type"), "加餐"),
-                food_text=json.dumps(foods, ensure_ascii=False),
-                calories=totals["calories"], sugar_g=totals["sugar"], fat_g=totals["fat"], salt_g=totals["salt"],
-                created_at=_now(), updated_at=_now(),
-            ))
+            db.session.add(
+                MealRecord(
+                    id=int(source["id"]),
+                    daily_record_id=int(record_id),
+                    user_id=1,
+                    meal_type=source.get("meal_type", "extra"),
+                    meal_name=source.get("meal_name")
+                    or MEAL_NAMES.get(source.get("meal_type"), "加餐"),
+                    food_text=json.dumps(foods, ensure_ascii=False),
+                    calories=totals["calories"],
+                    sugar_g=totals["sugar"],
+                    fat_g=totals["fat"],
+                    salt_g=totals["salt"],
+                    created_at=_now(),
+                    updated_at=_now(),
+                )
+            )
     db.session.commit()

@@ -9,6 +9,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from sample_files import sample_pdf, sample_png
 from app import create_app  # noqa: E402
 from app.config import Config  # noqa: E402
 from app.services.demo_store import store  # noqa: E402
@@ -44,7 +45,20 @@ def api_client(tmp_path):
 
     app = create_app(IntegrationConfig)
     app.config.update(TESTING=True)
-    return app.test_client()
+    from flask import request
+    seen = set()
+
+    @app.after_request
+    def record_coverage(response):
+        if request.url_rule and 200 <= response.status_code < 300:
+            seen.add((request.method, request.url_rule.rule))
+        return response
+
+    yield app.test_client()
+    expected = {(method, rule.rule) for rule in app.url_map.iter_rules()
+                if rule.rule.startswith("/api/v1/") for method in rule.methods - {"OPTIONS", "HEAD"}}
+    assert seen == expected, f"Uncovered: {sorted(expected - seen)}"
+    print(f"API coverage: {len(seen)} / {len(expected)} method-path pairs")
 
 
 @pytest.fixture()
@@ -66,8 +80,9 @@ def admin_headers(api_client):
 
 
 def test_every_registered_api_endpoint_and_demo_rag(api_client, user_headers, admin_headers):
-    today = date.today().isoformat()
-    new_record_date = (date.today() - timedelta(days=2)).isoformat()
+    from app.services.demo_store import today_str
+    today = today_str()
+    new_record_date = (date.fromisoformat(today) - timedelta(days=2)).isoformat()
 
     health = ok(api_client.get("/api/v1/health"))
     assert health["status"] == "ready"
@@ -132,7 +147,7 @@ def test_every_registered_api_endpoint_and_demo_rag(api_client, user_headers, ad
     report_upload = ok(api_client.post("/api/v1/reports/upload", data={
         "source": "pdf",
         "report_date": today,
-        "file": (BytesIO(b"%PDF-1.4\n% demo report\n"), "integration-report.pdf"),
+        "file": (sample_pdf(), "integration-report.pdf"),
     }, headers=user_headers, content_type="multipart/form-data"))
     report_id = report_upload["report_id"]
     ok(api_client.post(f"/api/v1/reports/{report_id}/recognize", headers=user_headers))
@@ -193,7 +208,7 @@ def test_every_registered_api_endpoint_and_demo_rag(api_client, user_headers, ad
         "avatar_url": "",
     }, headers=user_headers))
     avatar = ok(api_client.post("/api/v1/me/avatar", data={
-        "file": (BytesIO(b"\x89PNG\r\n\x1a\n"), "avatar.png"),
+        "file": (sample_png(), "avatar.png"),
     }, headers=user_headers, content_type="multipart/form-data"))
     avatar_filename = avatar["avatar_url"].rsplit("/", 1)[-1]
     assert api_client.get(f"/api/v1/me/avatar/files/{avatar_filename}").status_code == 200
@@ -222,6 +237,11 @@ def test_every_registered_api_endpoint_and_demo_rag(api_client, user_headers, ad
     ok(api_client.post("/api/v1/me/consents/withdraw", json={"confirmation": "撤回授权"}, headers=user_headers))
     export = ok(api_client.get("/api/v1/me/data-export", headers=user_headers))
     assert export["counts"]["account"] == 1
+    ok(api_client.put("/api/v1/me/consents", json={
+        "privacy_policy_accepted": True,
+        "user_agreement_accepted": True,
+        "health_data_consent": True,
+    }, headers=user_headers))
 
     ok(api_client.get("/api/v1/admin/dashboard", headers=admin_headers))
     ok(api_client.get("/api/v1/admin/users?page=1&page_size=20", headers=admin_headers))
@@ -238,12 +258,16 @@ def test_every_registered_api_endpoint_and_demo_rag(api_client, user_headers, ad
         "medication": "二甲双胍、氨氯地平",
     }, headers=admin_headers))
     ok(api_client.get("/api/v1/admin/reports?status=completed", headers=admin_headers))
-    ok(api_client.patch(f"/api/v1/admin/reports/{report_id}/review", json={
+    reviewed_id = ok(api_client.post("/api/v1/reports/upload", data={
+        "file": (sample_pdf(), "independent.pdf")
+    }, headers=user_headers))["report_id"]
+    ok(api_client.post(f"/api/v1/reports/{reviewed_id}/recognize", headers=user_headers))
+    ok(api_client.patch(f"/api/v1/admin/reports/{reviewed_id}/review", json={
         "status": "review_pending",
         "review_note": "管理员复核测试",
     }, headers=admin_headers))
     ok(api_client.patch("/api/v1/admin/reports/batch-review", json={
-        "ids": [report_id],
+        "ids": [reviewed_id],
         "status": "completed",
         "review_note": "批量复核测试",
     }, headers=admin_headers))

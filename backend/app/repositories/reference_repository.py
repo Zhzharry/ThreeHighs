@@ -41,7 +41,9 @@ class FoodRepository:
         if keyword:
             query = query.filter(FoodItem.name.contains(keyword))
         total = query.count()
-        rows = query.order_by(FoodItem.id.asc()).offset((page - 1) * page_size).limit(page_size).all()
+        rows = (
+            query.order_by(FoodItem.id.asc()).offset((page - 1) * page_size).limit(page_size).all()
+        )
         return {
             "items": [cls.serialize(row) for row in rows],
             "page": page,
@@ -99,9 +101,7 @@ class FoodRepository:
 
     @classmethod
     def batch_delete(cls, food_ids):
-        existing = {
-            row.id for row in FoodItem.query.filter(FoodItem.id.in_(food_ids)).all()
-        }
+        existing = {row.id for row in FoodItem.query.filter(FoodItem.id.in_(food_ids)).all()}
         if existing:
             FoodItem.query.filter(FoodItem.id.in_(existing)).delete(synchronize_session=False)
             db.session.commit()
@@ -131,9 +131,12 @@ class AnnouncementRepository:
     def list(cls, page, page_size):
         query = Announcement.query
         total = query.count()
-        rows = query.order_by(Announcement.created_at.desc(), Announcement.id.desc()).offset(
-            (page - 1) * page_size
-        ).limit(page_size).all()
+        rows = (
+            query.order_by(Announcement.created_at.desc(), Announcement.id.desc())
+            .offset((page - 1) * page_size)
+            .limit(page_size)
+            .all()
+        )
         return {
             "items": [cls.serialize(row) for row in rows],
             "page": page,
@@ -142,7 +145,7 @@ class AnnouncementRepository:
         }
 
     @classmethod
-    def create(cls, payload, created_by=1):
+    def create(cls, payload, created_by=None):
         now = _now()
         row = Announcement(
             title=payload["title"],
@@ -221,33 +224,36 @@ def bootstrap_reference_data(store):
 
     if FoodItem.query.count() == 0:
         for source in store.food_items.values():
-            db.session.add(FoodItem(
-                id=source.get("id"),
-                name=source["name"],
-                category=source.get("category", ""),
-                unit=source.get("unit", "100g"),
-                calories_per_100g=source.get("calories", 0),
-                sugar_per_100g=source.get("sugar", 0),
-                fat_per_100g=source.get("fat", 0),
-                salt_per_100g=source.get("salt", 0),
-                created_at=_now(),
-                updated_at=_now(),
-            ))
+            db.session.add(
+                FoodItem(
+                    id=source.get("id"),
+                    name=source["name"],
+                    category=source.get("category", ""),
+                    unit=source.get("unit", "100g"),
+                    calories_per_100g=source.get("calories", 0),
+                    sugar_per_100g=source.get("sugar", 0),
+                    fat_per_100g=source.get("fat", 0),
+                    salt_per_100g=source.get("salt", 0),
+                    created_at=_now(),
+                    updated_at=_now(),
+                )
+            )
         changed = True
 
     if Announcement.query.count() == 0:
         for source in store.announcements.values():
-            db.session.add(Announcement(
-                id=source.get("id"),
-                title=source["title"],
-                content=source["content"],
-                publish_status=source.get("publish_status") or (
-                    "published" if source.get("is_published") else "draft"
-                ),
-                created_by=user.id,
-                created_at=_now(),
-                updated_at=_now(),
-            ))
+            db.session.add(
+                Announcement(
+                    id=source.get("id"),
+                    title=source["title"],
+                    content=source["content"],
+                    publish_status=source.get("publish_status")
+                    or ("published" if source.get("is_published") else "draft"),
+                    created_by=None,
+                    created_at=_now(),
+                    updated_at=_now(),
+                )
+            )
         changed = True
 
     if changed:

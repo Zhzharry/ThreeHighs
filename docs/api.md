@@ -1,6 +1,28 @@
 # 三高健康管理小程序接口文档
 
-本文档用于指导后端 Flask API 编写，接口按小程序页面功能拆分。当前小程序底部有三个主页面：`每日记录`、`AI`、`我的`。体检报告上传和 OCR 识别属于每日记录页面里的功能入口。
+## V1.0 实际运行约定
+
+[68 个方法与路径](接口路由清单.md) 由 Flask 自动导出，每行链接到具体实现。[可执行示例](../backend/integration_tests/test_all_api_contracts.py) 依次演示登录、每日记录、报告、问答、个人资料、授权和管理员操作。下文旧版设计中的固定数值、预期模型、未注册路径和字段示例仅供追溯，联调以上述清单和下列规则为准。
+
+|功能|V1.0 请求及返回约定|
+|---|---|
+|身份|除健康检查、两类登录与公开随机头像路径外，默认需 Authorization 请求头，格式为 Bearer 加空格和令牌。管理员独立会话最长八小时。POST /auth/logout 撤销当前管理会话或当前用户全部旧版本令牌|
+|授权|GET /me/consents 读取版本，PUT 提交 privacy_policy_accepted、user_agreement_accepted、health_data_consent 三项布尔值。撤回后访问健康域返回 40303，普通资料隐藏年龄和健康字段|
+|档案|GET /me/profile 返回脱敏电话。PUT /me/profile 仅传改动字段，不回写星号。头像走 POST /me/avatar，单文件 file，限制 2 MiB。健康档案 PUT /me/health-profile，身高体重缺失不返回旧 BMI|
+|每日|GET /daily-records/today 按北京时间按需创建，GET /daily-records?date=YYYY-MM-DD 读取历史，缺失返回 40401。POST /daily-records 明确补录，拒绝未来日。GET /daily-records/calendar?month=YYYY-MM 读记录和预警|
+|待办|PUT /daily-task-templates/current 提交 effective_date 和 items。仅允许当天保存，至少一条，按名称匹配当日已有项。PATCH /daily-tasks/{id} 提交布尔 is_done，历史日拒绝写入|
+|趋势|GET /trends/vitals?range=7d 支持 7d、30d、90d，支持 start_date 和 end_date，空日返回空值。GET /predictions/vitals?days=7 支持 1 至 30 天。status、metrics、predictions 与 explanation 描述各项可用性，缺样本时预测数组可为空|
+|报告|POST /reports/upload 使用 multipart/form-data，文件字段 file，来源 source，日期 report_date。上传请求总长最多 10 MiB，非加密 PDF 至多 30 页。POST /reports/{id}/recognize 同步识别，GET /reports/{id}/progress 只读，检查返回的 status，失败也可能是 HTTP 200|
+|报告校对|GET 或 PUT /reports/{id}/indicators。PUT 以 items 整组替换 1 至 100 项。indicator_name、value 必填，status 支持 normal、high、low、abnormal、unknown，缺省为 unknown。待核对项目不可确认。PATCH /reports/{id} 传 action=confirm，完成后禁止重复覆盖，状态冲突返回 409|
+|问答|POST /ai/conversations/{id}/messages 传 content，可选 use_daily_context 与 related_date。固定模式 no_llm_first_last_random，报告只选本人已完成数据。返回摘录与来源，不发出模型请求|
+|管理|仅管理员凭证可访问 /admin 下的用户、复核、公告与食物库。请求中需明确审核状态，批量操作按登录身份校验|
+|用户副本|GET /me/data-export 提供登录用户个人数据 JSON 副本，独立授权管理页面使用，不含文件路径和访问令牌。没有 PDF 或 Excel 数据导出菜单|
+
+报告状态依次为 uploaded、recognizing、extracting、review_pending 和 completed，识别失败为 failed，审核退回为 rejected。失败可重试或手工录入，退回可校正。请求前缀统一为 /api/v1，JSON 包装为 code、message、data。其余示例详见 [验收说明](验收说明.md)。
+
+## 早期按页面划分的接口设计
+
+当前小程序底部有三个主页面：`每日记录`、`AI`、`我的`。体检报告上传和 OCR 识别属于每日记录页面里的功能入口。
 
 ## 1. 基础约定
 
@@ -9,10 +31,10 @@
 开发环境：
 
 ```text
-http://localhost:5000/api/v1
+http://127.0.0.1:15000/api/v1
 ```
 
-小程序端统一在 `frontend/miniprogram/services/api.js` 中配置 `API_BASE_URL`。
+开发服务地址在 `frontend/miniprogram/config/index.js` 配置，接口封装在 `frontend/miniprogram/services/api.js`。
 
 ### 1.2 请求格式
 

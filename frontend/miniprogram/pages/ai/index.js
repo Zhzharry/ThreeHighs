@@ -1,11 +1,5 @@
 const api = require("../../services/api")
 
-const presetAnswers = {
-  "晚饭怎么吃": "晚餐主食建议控制在半碗左右，优先选择杂粮、豆制品和深色蔬菜，饭后散步 20-30 分钟。",
-  "血压偏高怎么办": "建议今晚低盐饮食，避免浓茶、酒精和熬夜，睡前保持安静状态复测一次。如果连续多日高于 140/90 mmHg，应咨询医生。",
-  "报告异常怎么看": "空腹血糖和总胆固醇偏高，建议结合近 7 日记录观察趋势，并在下次复查前持续记录饮食、血压和血糖。"
-}
-
 function pad(value) {
   return String(value).padStart(2, "0")
 }
@@ -20,245 +14,155 @@ function messageTime(value) {
   return value.slice(11, 16) || "刚刚"
 }
 
-function mapMessage(item) {
-  return {
-    role: item.role === "user" ? "user" : "assistant",
-    time: messageTime(item.created_at),
-    text: item.content
-  }
+const positions = { first: "首条", last: "末条", random: "随机条" }
+const sources = {
+  health_profiles: "健康档案", daily_records: "每日记录", vital_records: "血压血糖",
+  report_indicators: "报告指标", health_alerts: "健康提醒", food_items: "食物库",
+  announcements: "公告", health_knowledge: "健康知识"
 }
 
-function mapRiskLevel(level) {
-  if (level === "high") return "高风险"
-  if (level === "medium") return "中风险"
-  return "可控"
+function mapMessage(item, hits) {
+  let text = item.content
+  if (item.role === "assistant") {
+    if (hits && hits.length) {
+      text = hits.map(hit => (positions[hit.position] || "资料") + " · " +
+        (sources[hit.source] || hit.source) + "\n" + hit.content).join("\n\n")
+    } else {
+      // 历史消息只返回拼接的正文。
+      text = text.replace(/^\d+\. (first|last|random) \| (\w+)#[^|\n]*\| /gm,
+        (_, pos, source) => positions[pos] + " · " + (sources[source] || source) + "\n")
+    }
+  }
+  return { id: item.id, role: item.role, time: messageTime(item.created_at), text }
+}
+
+function result(response) {
+  if (!response || response.code !== 0 || !response.data) throw new Error()
+  return response.data
 }
 
 Page({
   data: {
-    currentConversationId: null,
-    isBackendConnected: false,
-    isSending: false,
-    currentQuestion: "晚饭怎么吃",
-    messages: [
-      { role: "assistant", time: "09:18", text: "我已读取你今天的血压、血糖和饮食记录，可以帮你分析风险或生成饮食计划。" },
-      { role: "user", time: "09:20", text: "最近空腹血糖偏高，晚饭应该怎么吃？" },
-      { role: "assistant", time: "09:20", text: presetAnswers["晚饭怎么吃"] }
-    ],
-    draftText: "",
+    currentConversationId: null, isSending: false, isOpening: false,
+    currentQuestion: "", draftText: "", messages: [], chatRecords: [],
     quickQuestions: ["晚饭怎么吃", "血压偏高怎么办", "报告异常怎么看"],
-    chatRecords: [
-      { title: "晚饭怎么吃", desc: "根据空腹血糖 6.8 生成晚餐建议", time: "今日 09:20" },
-      { title: "血压偏高怎么办", desc: "解释收缩压 138 的居家处理方式", time: "昨日 21:10" },
-      { title: "报告异常怎么看", desc: "解读空腹血糖和总胆固醇异常", time: "8/12 18:45" }
-    ],
-    contextCards: [
-      { label: "已读取", value: "今日记录" },
-      { label: "风险等级", value: "中风险" },
-      { label: "知识库", value: "3 条命中" }
-    ],
-    riskSummary: [
-      { label: "空腹血糖", value: "6.8", status: "中风险" },
-      { label: "收缩压", value: "138", status: "关注" },
-      { label: "盐分摄入", value: "4.6g", status: "接近上限" }
-    ],
-    suggestions: [
-      { title: "今日控糖方案", desc: "晚餐主食减量 1/3，优先选择杂粮、豆腐、鱼肉和深色蔬菜。", tags: ["晚餐", "控糖"] },
-      { title: "今日控压方案", desc: "避免腌制品和重口味汤汁，晚间复测血压并记录状态。", tags: ["低盐", "复测"] },
-      { title: "今日运动方案", desc: "饭后 20-30 分钟散步，强度以微微出汗、不气喘为宜。", tags: ["步行", "血糖"] }
-    ],
-    mealPlan: [
-      { name: "早餐", text: "燕麦粥 + 鸡蛋 + 无糖豆浆" },
-      { name: "午餐", text: "糙米饭半碗 + 清蒸鱼 + 两份青菜" },
-      { name: "晚餐", text: "杂粮馒头半个 + 鸡胸肉 + 凉拌黄瓜" }
-    ],
-    reminders: [
-      "20:30 进行晚间血压复测。",
-      "晚餐后散步 20 分钟。",
-      "明早空腹血糖继续记录。"
-    ],
-    hits: [
-      { name: "三高人群饮食原则", score: "0.89", source: "知识库: diet_guideline.md" },
-      { name: "高血压居家监测建议", score: "0.84", source: "知识库: bp_monitor.md" },
-      { name: "糖尿病前期生活方式干预", score: "0.81", source: "知识库: glucose_lifestyle.md" }
-    ]
+    riskSummary: [], contextHint: "", historyHint: "", lastId: ""
   },
   onLoad() {
-    this.loadQuickQuestions()
-    this.loadAiContext()
+    api.getQuickQuestions().then(response => {
+      if (response.code === 0 && response.data.length) this.setData({ quickQuestions: response.data })
+    }).catch(() => {})
+    this.loadConversations(true)
+  },
+  async onShow() {
+    const request = this.contextRequest = {}
+    this.setData({ riskSummary: [], contextHint: "正在读取今日记录…" })
+    try {
+      const context = result(await api.getAiContextToday(todayText()))
+      if (request !== this.contextRequest) return
+      const cards = context.risk_cards.filter(card => card.value != null && !["", "None", "null"].includes(card.value))
+      this.setData({
+        riskSummary: cards.map(card => ({ ...card, status: ({ high: "高风险", medium: "中风险", low: "低风险" })[card.level] || "未评级" })),
+        contextHint: cards.length ? "" : "暂无今日指标"
+      })
+    } catch (_) {
+      if (request === this.contextRequest) this.setData({ contextHint: "今日指标暂不可用，请检查网络和健康数据授权。" })
+    }
+  },
+  async loadConversations(initial = false) {
+    const request = this.historyRequest = {}
+    this.setData({ historyHint: "正在加载…" })
+    try {
+      const { items } = result(await api.getAiConversations())
+      if (request !== this.historyRequest) return
+      this.setData({
+        chatRecords: items.map(item => ({
+          id: item.id, title: item.title, time: (item.updated_at || "").slice(5, 10) + " " + messageTime(item.updated_at),
+          desc: item.last_message ? item.last_message.replace(/^\d+\. \w+ \| [^|]+\| /, "").slice(0, 48) : "暂无消息"
+        })),
+        historyHint: items.length ? "" : "暂无对话"
+      })
+      if (initial && items.length && !this.selected && !this.data.draftText) this.openConversation(items[0].id)
+    } catch (_) {
+      if (request === this.historyRequest) this.setData({ historyHint: "记录加载失败，请点击刷新" })
+    }
+  },
+  refreshHistory() {
     this.loadConversations()
   },
-  loadQuickQuestions() {
-    api.getQuickQuestions().then((response) => {
-      if (response.code === 0) {
-        this.setData({
-          quickQuestions: response.data,
-          currentQuestion: response.data[0] || this.data.currentQuestion,
-          isBackendConnected: true
-        })
-      }
-    })
-  },
-  loadAiContext() {
-    api.getAiContextToday(todayText()).then((response) => {
-      if (response.code !== 0) return
-
-      this.setData({
-        contextCards: [
-          { label: "已读取", value: "今日记录" },
-          { label: "风险等级", value: "中风险" },
-          { label: "知识库", value: "3 条命中" }
-        ],
-        riskSummary: response.data.risk_cards.map((item) => ({
-          label: item.label,
-          value: item.value,
-          status: mapRiskLevel(item.level)
-        }))
-      })
-    })
-  },
-  loadConversations() {
-    api.getAiConversations().then((response) => {
-      if (response.code !== 0) return
-
-      const items = response.data.items || []
-      this.setData({
-        chatRecords: items.map((item) => ({
-          id: item.id,
-          title: item.title,
-          desc: item.last_message || "暂无消息",
-          time: messageTime(item.updated_at)
-        }))
-      })
-
-      if (items[0]) {
-        this.openConversation(items[0].id)
-      }
-    })
-  },
-  openConversation(conversationId) {
-    api.getAiMessages(conversationId).then((response) => {
-      if (response.code !== 0) return
-      this.setData({
-        currentConversationId: conversationId,
-        messages: response.data.map(mapMessage),
-        isBackendConnected: true
-      })
-    })
-  },
-  createNewConversation() {
-    api.createAiConversation({
-      title: "新的健康问答",
-      source: "manual",
-      related_date: todayText()
-    }).then((response) => {
-      if (response.code !== 0) return
-      this.setData({
-        currentConversationId: response.data.conversation_id,
-        messages: [
-          { role: "assistant", time: "刚刚", text: "新对话已创建，你可以从快捷问题开始咨询。" }
-        ]
-      })
-      this.loadConversations()
-    })
-  },
-  chooseQuestion(event) {
-    const question = event.currentTarget.dataset.question
-    this.setData({
-      currentQuestion: question,
-      draftText: question
-    })
-    this.sendQuestion(question)
-  },
-  sendQuestion(question) {
-    const normalizedQuestion = String(question || "").trim()
-    if (!normalizedQuestion) {
-      wx.showToast({ title: "请输入问题", icon: "none" })
-      return
+  async openConversation(id) {
+    if (this.data.isSending || !id) return
+    this.selected = true
+    const request = this.openRequest = {}
+    this.setData({ isOpening: true })
+    try {
+      const rows = result(await api.getAiMessages(id))
+      if (request !== this.openRequest) return
+      const messages = rows.filter(row => ["user", "assistant"].includes(row.role)).map(row => mapMessage(row))
+      this.setData({ currentConversationId: id, messages, currentQuestion: "",
+        lastId: messages.length ? "msg-" + messages[messages.length - 1].id : "" })
+    } catch (_) {
+      if (request === this.openRequest) wx.showToast({ title: "对话加载失败，请重试", icon: "none" })
+    } finally {
+      if (request === this.openRequest) this.setData({ isOpening: false })
     }
-    const ensureConversation = this.data.currentConversationId
-      ? Promise.resolve(this.data.currentConversationId)
-      : api.createAiConversation({
-        title: normalizedQuestion,
-        source: "quick_question",
-        related_date: todayText()
-      }).then((response) => response.data.conversation_id)
-
-    this.setData({
-      isSending: true,
-      draftText: "",
-      currentQuestion: normalizedQuestion,
-      messages: this.data.messages.concat([
-        { role: "user", time: "刚刚", text: normalizedQuestion },
-        { role: "assistant", time: "刚刚", text: "正在结合你的每日记录生成建议..." }
-      ])
-    })
-
-    ensureConversation.then((conversationId) => {
-      this.setData({
-        currentConversationId: conversationId
-      })
-      return api.sendAiMessage(conversationId, {
-        content: normalizedQuestion,
-        use_daily_context: true,
-        related_date: todayText()
-      })
-    }).then((response) => {
-      if (!response || response.code !== 0) {
-        throw new Error("AI 接口返回异常")
-      }
-
-      const nextMessages = this.data.messages.slice(0, -2).concat([
-        mapMessage(response.data.user_message),
-        mapMessage(response.data.assistant_message)
-      ])
-
-      this.setData({
-        messages: nextMessages,
-        contextCards: [
-          { label: "已读取", value: "今日记录" },
-          { label: "风险等级", value: "中风险" },
-          { label: "知识库", value: `${response.data.retrieval.hit_count} 条命中` }
-        ],
-        hits: [
-          { name: "三高人群饮食原则", score: "0.89", source: "Chroma: health_knowledge" },
-          { name: "体检指标参考范围", score: "0.84", source: "Chroma: indicator_reference" },
-          { name: "用户健康摘要", score: "0.81", source: "Chroma: user_health_memory" }
-        ],
-        isBackendConnected: true,
-        isSending: false
-      })
-      this.loadConversations()
-    }).catch(() => {
-      const fallback = presetAnswers[normalizedQuestion] || "我会结合你的每日记录给出生活方式建议。当前演示接口异常，请稍后重试。"
-      const nextMessages = this.data.messages.slice(0, -1).concat([
-        { role: "assistant", time: "刚刚", text: fallback }
-      ])
-      this.setData({
-        messages: nextMessages,
-        isSending: false
-      })
-      wx.showToast({
-        title: "后端未连接，显示本地回答",
-        icon: "none"
-      })
-    })
-  },
-  editDraftText(event) {
-    this.setData({ draftText: event.detail.value })
-  },
-  sendCurrentQuestion() {
-    this.sendQuestion(this.data.draftText)
   },
   openConversationFromHistory(event) {
-    const conversationId = Number(event.currentTarget.dataset.id)
-    if (!conversationId) return
-    this.openConversation(conversationId)
+    const id = event.currentTarget.dataset.id
+    if (this.data.isSending) return wx.showToast({ title: "请等待回复后切换", icon: "none" })
+    if (this.data.draftText.trim() && id !== this.data.currentConversationId) {
+      return wx.showToast({ title: "请先发送或清空输入框", icon: "none" })
+    }
+    this.openConversation(id)
+    wx.pageScrollTo({ scrollTop: 0 })
   },
-  showDemoToast() {
-    wx.showToast({
-      title: "已接入后端 AI 接口",
-      icon: "none"
-    })
+  createNewConversation() {
+    if (this.data.isSending) return
+    this.selected = true
+    this.openRequest = null
+    // 第一条消息发送时再创建，避免反复点击留下空会话。
+    this.setData({ currentConversationId: null, currentQuestion: "", messages: [], lastId: "", isOpening: false })
+  },
+  chooseQuestion(event) {
+    if (this.data.draftText.trim()) return wx.showToast({ title: "请先发送或清空输入框", icon: "none" })
+    return this.sendQuestion(event.currentTarget.dataset.question, "quick_question")
+  },
+  editDraftText(event) {
+    if (!this.data.isSending) this.setData({ draftText: event.detail.value })
+  },
+  sendCurrentQuestion() {
+    return this.sendQuestion(this.data.draftText)
+  },
+  async sendQuestion(question, source = "manual") {
+    const content = String(question || "").trim()
+    if (this.data.isSending || this.data.isOpening || !content) return
+    this.selected = true
+    const previous = this.data.messages
+    const date = todayText()
+    this.setData({ isSending: true, draftText: "", currentQuestion: content, lastId: "msg-wait",
+      messages: previous.concat([
+        { id: "pending", role: "user", time: "刚刚", text: content },
+        { id: "wait", role: "assistant", time: "刚刚", text: "正在查找演示资料…" }
+      ]) })
+    try {
+      let id = this.data.currentConversationId
+      if (!id) {
+        const created = result(await api.createAiConversation({
+          title: Array.from(content).slice(0, 100).join(""), source, related_date: date
+        }))
+        id = created.conversation_id
+        if (!id) throw new Error()
+        this.setData({ currentConversationId: id })
+      }
+      const reply = result(await api.sendAiMessage(id, { content, use_daily_context: true, related_date: date }))
+      const assistant = mapMessage(reply.assistant_message, reply.retrieval && reply.retrieval.items)
+      this.setData({ messages: previous.concat([mapMessage(reply.user_message), assistant]), lastId: "msg-" + assistant.id })
+      this.loadConversations()
+    } catch (_) {
+      this.setData({ messages: previous, draftText: content, currentQuestion: "", lastId: "" })
+      wx.showToast({ title: "未收到回复，问题已保留", icon: "none" })
+    } finally {
+      this.setData({ isSending: false })
+    }
   }
 })

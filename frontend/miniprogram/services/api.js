@@ -44,7 +44,7 @@ function ensureLogin() {
           timeout: runtimeConfig.REQUEST_TIMEOUT,
           header: { "X-Request-ID": requestId() },
           success: ({ statusCode, data }) => {
-            if (statusCode >= 200 && statusCode < 300 && data.code === 0 && data.data && data.data.token) {
+            if (statusCode >= 200 && statusCode < 300 && data && data.code === 0 && data.data && data.data.token) {
               wx.setStorageSync("access_token", data.data.token)
               resolve(data.data.token)
             } else {
@@ -72,6 +72,7 @@ function request(path, options = {}, canRetryAuth = true) {
   } catch (error) {
     return Promise.reject(error)
   }
+  const requestToken = wx.getStorageSync("access_token")
   return new Promise((resolve, reject) => {
     wx.request({
       url,
@@ -86,7 +87,7 @@ function request(path, options = {}, canRetryAuth = true) {
       },
       success(response) {
         if (response.statusCode === 401) {
-          wx.removeStorageSync("access_token")
+          if (wx.getStorageSync("access_token") === requestToken) wx.removeStorageSync("access_token")
           if (path !== "/auth/wechat-login" && canRetryAuth) {
             ensureLogin().then(
               () => request(path, options, false).then(resolve, reject),
@@ -114,6 +115,7 @@ function upload(path, filePath, formData = {}, canRetryAuth = true) {
   } catch (error) {
     return Promise.reject(error)
   }
+  const requestToken = wx.getStorageSync("access_token")
   return new Promise((resolve, reject) => {
     wx.uploadFile({
       url,
@@ -124,7 +126,7 @@ function upload(path, filePath, formData = {}, canRetryAuth = true) {
       header: { ...authHeader(), "X-Request-ID": requestId() },
       success(response) {
         if (response.statusCode === 401) {
-          wx.removeStorageSync("access_token")
+          if (wx.getStorageSync("access_token") === requestToken) wx.removeStorageSync("access_token")
           if (canRetryAuth) {
             ensureLogin().then(
               () => upload(path, filePath, formData, false).then(resolve, reject),
@@ -174,7 +176,7 @@ module.exports = {
   }),
   getReportHistory: () => request("/reports/history"),
   getReportDetail: (reportId) => request(`/reports/${reportId}`),
-  startReportRecognize: (reportId) => request(`/reports/${reportId}/recognize`, { method: "POST" }),
+  startReportRecognize: (reportId) => request(`/reports/${reportId}/recognize`, { method: "POST", timeout: runtimeConfig.UPLOAD_TIMEOUT }),
   getReportProgress: (reportId) => request(`/reports/${reportId}/progress`),
   getReportIndicators: (reportId) => request(`/reports/${reportId}/indicators`),
   updateReportIndicators: (reportId, items) => request(`/reports/${reportId}/indicators`, { method: "PUT", data: { items } }),

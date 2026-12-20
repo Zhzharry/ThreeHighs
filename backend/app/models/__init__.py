@@ -1,4 +1,5 @@
 """SQLAlchemy models will be placed in this package."""
+
 from .ai import AiConversation, AiMessage
 from .announcement import Announcement
 from .daily import (

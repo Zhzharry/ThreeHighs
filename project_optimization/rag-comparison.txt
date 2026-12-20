@@ -1,0 +1,12 @@
+1bb5897af9e33fd979a49dce608af804e6d16e4c
+10 ['1', '10', '6']
+food=10 median=1.236ms peak=43.0KiB {'sql': 7, 'objects': 10}
+10000 ['1', '10000', '1254']
+food=10000 median=129.040ms peak=15959.8KiB {'sql': 7, 'objects': 10000}
+conversations=20 median=6.145ms peak=77.3KiB {'sql': 22, 'objects': 40}
+working-tree
+10 ['1', '10', '6']
+food=10 median=2.287ms peak=49.9KiB {'sql': 10, 'objects': 3}
+10000 ['1', '10000', '1254']
+food=10000 median=2.368ms peak=50.7KiB {'sql': 10, 'objects': 3}
+conversations=20 median=0.675ms peak=39.2KiB {'sql': 2, 'objects': 0}

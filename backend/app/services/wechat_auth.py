@@ -27,12 +27,14 @@ def exchange_login_code(code):
     if mode != "code2session":
         raise WechatAuthError("微信登录模式配置错误", "INVALID_LOGIN_MODE", 503)
 
-    query = urlencode({
-        "appid": current_app.config["WECHAT_APP_ID"],
-        "secret": current_app.config["WECHAT_APP_SECRET"],
-        "js_code": code,
-        "grant_type": "authorization_code",
-    })
+    query = urlencode(
+        {
+            "appid": current_app.config["WECHAT_APP_ID"],
+            "secret": current_app.config["WECHAT_APP_SECRET"],
+            "js_code": code,
+            "grant_type": "authorization_code",
+        }
+    )
     request = Request(
         f"{current_app.config['WECHAT_CODE2SESSION_URL']}?{query}",
         headers={"Accept": "application/json"},
@@ -42,14 +44,21 @@ def exchange_login_code(code):
         with urlopen(request, timeout=current_app.config["WECHAT_API_TIMEOUT_SECONDS"]) as response:
             payload = json.loads(response.read().decode("utf-8"))
     except (HTTPError, URLError, TimeoutError, json.JSONDecodeError) as error:
-        raise WechatAuthError("微信登录服务暂时不可用", "WECHAT_UPSTREAM_UNAVAILABLE", 503) from error
+        raise WechatAuthError(
+            "微信登录服务暂时不可用", "WECHAT_UPSTREAM_UNAVAILABLE", 503
+        ) from error
 
+    if not isinstance(payload, dict):
+        raise WechatAuthError("微信登录响应格式错误", "WECHAT_BAD_RESPONSE", 502)
     if payload.get("errcode"):
-        errcode = int(payload["errcode"])
+        try:
+            errcode = int(payload["errcode"])
+        except (TypeError, ValueError):
+            raise WechatAuthError("微信登录响应格式错误", "WECHAT_BAD_RESPONSE", 502) from None
         if errcode in {40029, 40163}:
             raise WechatAuthError("微信登录凭证已失效，请重试", f"WECHAT_{errcode}", 401)
         raise WechatAuthError("微信登录校验失败", f"WECHAT_{errcode}", 502)
-    if not payload.get("openid"):
+    if not isinstance(payload.get("openid"), str) or not 1 <= len(payload["openid"].strip()) <= 64:
         raise WechatAuthError("微信登录响应缺少用户标识", "WECHAT_OPENID_MISSING", 502)
 
     return {

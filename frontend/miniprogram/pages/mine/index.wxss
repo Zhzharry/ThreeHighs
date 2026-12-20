@@ -49,6 +49,7 @@
 }
 
 .mine-name {
+  overflow-wrap: anywhere;
   display: block;
   font-size: 38rpx;
   font-weight: 700;
@@ -103,6 +104,8 @@
 }
 
 .profile-input {
+  box-sizing: border-box;
+  line-height: 58rpx;
   width: 100%;
   height: 58rpx;
   margin-top: 10rpx;
@@ -145,7 +148,8 @@
   font-weight: 700;
 }
 
-.save-button {
+button.save-button {
+  width: 100%;
   margin-top: 20rpx;
 }
 
@@ -208,13 +212,7 @@
   font-size: 27rpx;
 }
 
-.permission-note {
-  display: block;
-  margin-top: 18rpx;
-  color: #94a3b8;
-  font-size: 22rpx;
-  line-height: 34rpx;
-}
+
 
 .settings-form .menu-row {
   min-height: 108rpx;
@@ -256,4 +254,16 @@
 .consent-state.accepted {
   color: #0f766e;
   background: #ccfbf1;
+}
+
+.chronic-options {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  margin-top: 16rpx;
+  font-size: 26rpx;
+}
+
+.chronic-options label {
+  padding: 10rpx 0;
 }

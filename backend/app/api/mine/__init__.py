@@ -1,2 +1,1 @@
 """Mine page API module."""
-

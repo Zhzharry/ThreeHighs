@@ -13,7 +13,9 @@ class HealthResource(Resource):
         except Exception:
             db.session.rollback()
             return fail("数据库暂不可用", 50301, 503)
-        return success({
-            "service": "three-high-health-api",
-            "status": "ready",
-        })
+        return success(
+            {
+                "service": "three-high-health-api",
+                "status": "ready",
+            }
+        )

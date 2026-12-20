@@ -14,7 +14,17 @@ class MedicalReport(db.Model):
     report_date = db.Column(db.Date, nullable=False)
     ocr_doc_id = db.Column(db.String(64))
     status = db.Column(
-        db.Enum("uploaded", "recognizing", "extracting", "recognized", "review_pending", "completed", "rejected", "failed", "archived"),
+        db.Enum(
+            "uploaded",
+            "recognizing",
+            "extracting",
+            "recognized",
+            "review_pending",
+            "completed",
+            "rejected",
+            "failed",
+            "archived",
+        ),
         default="uploaded",
     )
     confidence = db.Column(db.Numeric(5, 2))
@@ -37,6 +47,8 @@ class ReportIndicator(db.Model):
     value = db.Column(db.String(50), nullable=False)
     unit = db.Column(db.String(30))
     reference_range = db.Column(db.String(100))
-    result_status = db.Column(db.Enum("normal", "high", "low", "abnormal"), nullable=False)
+    result_status = db.Column(
+        db.Enum("normal", "high", "low", "abnormal", "unknown"), nullable=False
+    )
     risk_level = db.Column(db.Enum("low", "medium", "high"), default="low")
     created_at = db.Column(db.DateTime, nullable=False)

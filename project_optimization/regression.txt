@@ -1,0 +1,11 @@
+..................................................................validation systolic_pressure 1487/1529 {'last': 7.5783, 'mean7': 5.8897, 'median7': 5.9778, 'ewma': 5.7781}
+validation diastolic_pressure 1512/1566 {'last': 4.2771, 'mean7': 3.4517, 'median7': 3.4253, 'ewma': 3.3783}
+validation fasting_glucose 1495/1549 {'last': 0.49, 'mean7': 0.4088, 'median7': 0.4163, 'ewma': 0.3867}
+validation postprandial_glucose 1531/1572 {'last': 0.7766, 'mean7': 0.6314, 'median7': 0.6413, 'ewma': 0.6153}
+test systolic_pressure 1847/1925 {'last': 7.0801, 'mean7': 5.6172, 'median7': 5.6914, 'ewma': 5.4954}
+test diastolic_pressure 1897/1949 {'last': 4.4475, 'mean7': 3.2688, 'median7': 3.359, 'ewma': 3.263}
+test fasting_glucose 1888/1939 {'last': 0.5145, 'mean7': 0.3944, 'median7': 0.3989, 'ewma': 0.3863}
+test postprandial_glucose 1889/1953 {'last': 0.7465, 'mean7': 0.6105, 'median7': 0.6262, 'ewma': 0.5975}
+.................................................................API coverage: 68 / 68 method-path pairs
+
+131 passed in 18.98s

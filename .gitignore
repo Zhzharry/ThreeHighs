@@ -13,6 +13,9 @@ backend/storage/
 *.log
 node_modules/
 dist/
+tmp/
+.ruff_cache/
+project.private.config.json
 build/
 .DS_Store
 Thumbs.db

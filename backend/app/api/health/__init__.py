@@ -1,2 +1,1 @@
 """Health check API module."""
-

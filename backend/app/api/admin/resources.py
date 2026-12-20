@@ -1,4 +1,5 @@
 import re
+import math
 
 from flask import request
 from flask_restful import Resource
@@ -19,8 +20,10 @@ def validate_food(payload):
     for field in ("calories", "sugar", "fat", "salt"):
         try:
             value = float(payload.get(field, 0))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             return None, fail(f"{field} 必须是数字")
+        if not math.isfinite(value) or value > 99999 or isinstance(payload.get(field), bool):
+            return None, fail(f"{field} 数值无效")
         if value < 0:
             return None, fail(f"{field} 不能小于0")
         normalized[field] = value
@@ -42,7 +45,7 @@ def validate_admin_user(payload):
     normalized = {}
     if "status" in payload:
         status = payload.get("status")
-        if isinstance(status, bool) or status not in {0, 1}:
+        if isinstance(status, bool) or not isinstance(status, int) or status not in {0, 1}:
             return None, fail("账号状态只能为正常或停用")
         normalized["status"] = status
 
@@ -58,13 +61,19 @@ def validate_admin_user(payload):
             return None, fail("手机号格式不正确")
         normalized["phone"] = phone
 
-    numeric_ranges = {"age": (1, 120, int), "height_cm": (80, 240, float), "weight_kg": (20, 300, float)}
+    numeric_ranges = {
+        "age": (1, 120, int),
+        "height_cm": (80, 240, float),
+        "weight_kg": (20, 300, float),
+    }
     for field, (minimum, maximum, converter) in numeric_ranges.items():
         if field not in payload:
             continue
+        if isinstance(payload[field], bool) or field == "age" and not str(payload[field]).isdigit():
+            return None, fail("年龄需为整数，身高体重需为数值")
         try:
             value = converter(payload[field])
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             return None, fail(f"{field} 必须是数字")
         if not minimum <= value <= maximum:
             return None, fail(f"{field} 超出合理范围")
@@ -79,7 +88,9 @@ def validate_admin_user(payload):
     if "chronic_types" in payload:
         chronic_types = payload.get("chronic_types")
         allowed = {"hypertension", "diabetes", "hyperlipidemia"}
-        if not isinstance(chronic_types, list) or any(item not in allowed for item in chronic_types):
+        if not isinstance(chronic_types, list) or any(
+            not isinstance(item, str) or item not in allowed for item in chronic_types
+        ):
             return None, fail("慢病类型无效")
         normalized["chronic_types"] = list(dict.fromkeys(chronic_types))
 
@@ -104,9 +115,9 @@ def validate_batch_ids(payload):
             return None, fail("数据ID格式不正确")
         try:
             item_id = int(value)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             return None, fail("数据ID格式不正确")
-        if item_id <= 0:
+        if item_id <= 0 or item_id > 2**63 - 1 or isinstance(value, float):
             return None, fail("数据ID格式不正确")
         if item_id not in normalized:
             normalized.append(item_id)
@@ -150,7 +161,7 @@ class AdminReportsResource(Resource):
 class AdminReportReviewResource(Resource):
     def patch(self, report_id):
         payload = json_body()
-        if payload.get("status") not in {"completed", "rejected", "review_pending"}:
+        if payload.get("status") not in ("completed", "rejected", "review_pending"):
             return fail("审核状态无效")
         payload["review_note"] = str(payload.get("review_note", ""))[:500]
         data = store.review_report(report_id, payload)
@@ -165,10 +176,12 @@ class AdminReportsBatchReviewResource(Resource):
         ids, error = validate_batch_ids(payload)
         if error:
             return error
-        if payload.get("status") not in {"completed", "rejected", "review_pending"}:
+        if payload.get("status") not in ("completed", "rejected", "review_pending"):
             return fail("审核状态无效")
         review_note = str(payload.get("review_note", ""))[:500]
-        return success(store.batch_review_reports(ids, payload["status"], review_note), "报告批量审核已保存")
+        return success(
+            store.batch_review_reports(ids, payload["status"], review_note), "报告批量审核已保存"
+        )
 
 
 class AdminFoodsResource(Resource):
@@ -243,4 +256,7 @@ class AdminAnnouncementsBatchPublishResource(Resource):
             return error
         if not isinstance(payload.get("is_published"), bool):
             return fail("is_published 必须是布尔值")
-        return success(store.batch_publish_announcements(ids, payload["is_published"]), "公告发布状态已批量更新")
+        return success(
+            store.batch_publish_announcements(ids, payload["is_published"]),
+            "公告发布状态已批量更新",
+        )

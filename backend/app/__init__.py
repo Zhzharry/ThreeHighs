@@ -13,10 +13,14 @@ from .api import api_bp
 from .config import Config, validate_production_config
 from .extensions import db, limiter, migrate
 from .repositories import (
-    bootstrap_ai_data, bootstrap_daily_data, bootstrap_reference_data, bootstrap_report_data,
-    bootstrap_task_alert_data, bootstrap_user_data,
+    bootstrap_ai_data,
+    bootstrap_daily_data,
+    bootstrap_reference_data,
+    bootstrap_report_data,
+    bootstrap_task_alert_data,
+    bootstrap_user_data,
 )
-from .services.demo_store import store
+from .services.demo_store import DemoStore
 
 
 def create_app(config_class=Config):
@@ -63,7 +67,11 @@ def create_app(config_class=Config):
         if request.path in public_paths or request.path.startswith("/api/v1/me/avatar/files/"):
             return None
         is_admin_api = request.path.startswith("/api/v1/admin/")
-        if not app.config.get("AUTH_REQUIRED") and not is_admin_api:
+        if (
+            not app.config.get("AUTH_REQUIRED")
+            and not is_admin_api
+            and not request.headers.get("Authorization")
+        ):
             return None
         value = request.headers.get("Authorization", "")
         if not value.startswith("Bearer "):
@@ -75,6 +83,26 @@ def create_app(config_class=Config):
             return {"code": 40102, "message": "登录已过期，请重新登录", "data": None}, 401
         except BadSignature:
             return {"code": 40103, "message": "登录凭证无效", "data": None}, 401
+        if not isinstance(g.identity, dict) or g.identity.get("role") not in ("user", "admin"):
+            return {"code": 40103, "message": "登录身份无效", "data": None}, 401
+        if (
+            g.identity["role"] == "admin"
+            and not is_admin_api
+            and request.path != "/api/v1/auth/logout"
+        ):
+            return {"code": 40301, "message": "此接口需要用户身份", "data": None}, 403
+        if g.identity.get("role") == "admin":
+            from datetime import UTC, datetime
+            from .models.user import AdminSession
+
+            sid = g.identity.get("sid")
+            session = db.session.get(AdminSession, sid) if sid else None
+            if (
+                not session
+                or session.expires_at <= datetime.now(UTC).replace(tzinfo=None)
+                or g.identity.get("username") != app.config["ADMIN_USERNAME"]
+            ):
+                return {"code": 40103, "message": "管理会话已失效，请重新登录", "data": None}, 401
         if g.identity.get("role") == "user":
             from .models import User, UserConsent
 
@@ -93,29 +121,53 @@ def create_app(config_class=Config):
             if token_version is not None and int(token_version) != int(user.token_version or 1):
                 return {"code": 40103, "message": "登录凭证已失效，请重新登录", "data": None}, 401
             health_paths = (
-                "/api/v1/daily-records", "/api/v1/daily-tasks",
-                "/api/v1/daily-task-templates", "/api/v1/meals",
-                "/api/v1/trends", "/api/v1/predictions", "/api/v1/alerts",
-                "/api/v1/reports", "/api/v1/ai",
+                "/api/v1/daily-records",
+                "/api/v1/daily-tasks",
+                "/api/v1/daily-task-templates",
+                "/api/v1/meals",
+                "/api/v1/trends",
+                "/api/v1/predictions",
+                "/api/v1/alerts",
+                "/api/v1/reports",
+                "/api/v1/ai",
             )
-            requires_health_consent = (
-                request.path == "/api/v1/me/health-profile"
-                or any(request.path.startswith(prefix) for prefix in health_paths)
+            requires_health_consent = request.path == "/api/v1/me/health-profile" or any(
+                request.path.startswith(prefix) for prefix in health_paths
             )
-            if app.config.get("HEALTH_CONSENT_REQUIRED") and requires_health_consent:
+            if app.config.get("HEALTH_CONSENT_REQUIRED") and (
+                requires_health_consent
+                or request.path in ("/api/v1/me/profile", "/api/v1/me/avatar")
+            ):
                 consent = UserConsent.query.filter_by(user_id=user_id).one_or_none()
                 consent_current = bool(
                     consent
                     and consent.health_data_consent
                     and consent.privacy_policy_version == app.config["PRIVACY_POLICY_VERSION"]
                     and consent.user_agreement_version == app.config["USER_AGREEMENT_VERSION"]
-                    and consent.health_data_consent_version == app.config["HEALTH_DATA_CONSENT_VERSION"]
+                    and consent.health_data_consent_version
+                    == app.config["HEALTH_DATA_CONSENT_VERSION"]
                 )
-                if not consent_current:
+                g.hide_health = not consent_current
+                if not consent_current and requires_health_consent:
                     return {"code": 40303, "message": "请先完成健康数据授权", "data": None}, 403
         if is_admin_api and g.identity.get("role") != "admin":
             return {"code": 40301, "message": "需要管理员权限", "data": None}, 403
         return None
+
+    @app.before_request
+    def validate_json_request():
+        if any(isinstance(v, int) and v > 2**63 - 1 for v in (request.view_args or {}).values()):
+            return {"code": 40401, "message": "记录不存在", "data": None}, 404
+        if request.method not in ("POST", "PUT", "PATCH") or not request.content_length:
+            return
+        if request.mimetype == "multipart/form-data" and request.path in (
+            "/api/v1/me/avatar",
+            "/api/v1/reports/upload",
+        ):
+            return
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict):
+            return {"code": 40001, "message": "请求体必须是 JSON 对象", "data": None}, 400
 
     @app.after_request
     def add_security_headers(response):
@@ -129,129 +181,15 @@ def create_app(config_class=Config):
             response.headers["Cache-Control"] = "no-store"
         return response
 
+    seed = DemoStore() if app.config["SEED_DEMO"] else None
     with app.app_context():
         Path(app.config["UPLOAD_FOLDER"]).parent.mkdir(parents=True, exist_ok=True)
         if app.config.get("AUTO_CREATE_TABLES"):
             db.create_all()
-        inspector = inspect(db.engine)
-        has_state_table = inspector.has_table("app_state")
-        if app.config.get("PERSIST_DEMO_STATE") and has_state_table:
-            if not store.load_persisted_state():
-                store.domain_migrations = {}
-                store.persist()
-        reference_tables = {"users", "food_items", "announcements"}
-        food_columns = (
-            {column["name"] for column in inspector.get_columns("food_items")}
-            if inspector.has_table("food_items")
-            else set()
-        )
-        if (
-            app.config.get("DOMAIN_REPOSITORIES_ENABLED")
-            and reference_tables.issubset(set(inspector.get_table_names()))
-            and "unit" in food_columns
-        ):
-            migration_key = "reference-repositories-v1"
-            if not store.domain_migrations.get(migration_key):
-                bootstrap_reference_data(store)
-                store.domain_migrations[migration_key] = True
-            if has_state_table:
-                store.persist()
-        ai_tables = {"ai_conversations", "ai_messages"}
-        ai_columns = (
-            {column["name"] for column in inspector.get_columns("ai_conversations")}
-            if inspector.has_table("ai_conversations") else set()
-        )
-        if (
-            app.config.get("DOMAIN_REPOSITORIES_ENABLED")
-            and ai_tables.issubset(set(inspector.get_table_names()))
-            and {"source", "related_date"}.issubset(ai_columns)
-        ):
-            migration_key = "ai-repositories-v1"
-            if not store.domain_migrations.get(migration_key):
-                bootstrap_ai_data(store)
-                store.domain_migrations[migration_key] = True
-            if has_state_table:
-                store.persist()
-        report_tables = {"medical_reports", "report_indicators"}
-        report_columns = (
-            {column["name"] for column in inspector.get_columns("medical_reports")}
-            if inspector.has_table("medical_reports") else set()
-        )
-        if (
-            app.config.get("DOMAIN_REPOSITORIES_ENABLED")
-            and report_tables.issubset(set(inspector.get_table_names()))
-            and {"source", "report_date", "progress", "summary", "review_note"}.issubset(report_columns)
-        ):
-            migration_key = "report-repositories-v1"
-            if not store.domain_migrations.get(migration_key):
-                bootstrap_report_data(store)
-                store.domain_migrations[migration_key] = True
-            if has_state_table:
-                store.persist()
-        task_alert_tables = {"daily_task_templates", "daily_task_template_items", "daily_tasks", "health_alerts"}
-        alert_columns = (
-            {column["name"] for column in inspector.get_columns("health_alerts")}
-            if inspector.has_table("health_alerts") else set()
-        )
-        if (
-            app.config.get("DOMAIN_REPOSITORIES_ENABLED")
-            and task_alert_tables.issubset(set(inspector.get_table_names()))
-            and {"alert_type", "record_date", "description"}.issubset(alert_columns)
-        ):
-            migration_key = "task-alert-repositories-v1"
-            if not store.domain_migrations.get(migration_key):
-                daily_tables_for_tasks = {"daily_records", "vital_records", "meal_records"}
-                meal_columns_for_tasks = (
-                    {column["name"] for column in inspector.get_columns("meal_records")}
-                    if inspector.has_table("meal_records")
-                    else set()
-                )
-                daily_migration_key = "daily-repositories-v1"
-                if (
-                    daily_tables_for_tasks.issubset(set(inspector.get_table_names()))
-                    and "meal_name" in meal_columns_for_tasks
-                    and not store.domain_migrations.get(daily_migration_key)
-                ):
-                    bootstrap_daily_data(store)
-                    store.domain_migrations[daily_migration_key] = True
-                bootstrap_task_alert_data(store)
-                store.domain_migrations[migration_key] = True
-            if has_state_table:
-                store.persist()
-        daily_tables = {"daily_records", "vital_records", "meal_records"}
-        meal_columns = (
-            {column["name"] for column in inspector.get_columns("meal_records")}
-            if inspector.has_table("meal_records")
-            else set()
-        )
-        if (
-            app.config.get("DOMAIN_REPOSITORIES_ENABLED")
-            and daily_tables.issubset(set(inspector.get_table_names()))
-            and "meal_name" in meal_columns
-        ):
-            migration_key = "daily-repositories-v1"
-            if not store.domain_migrations.get(migration_key):
-                bootstrap_daily_data(store)
-                store.domain_migrations[migration_key] = True
-            if has_state_table:
-                store.persist()
-        user_tables = {"users", "health_profiles", "user_settings"}
-        profile_columns = (
-            {column["name"] for column in inspector.get_columns("health_profiles")}
-            if inspector.has_table("health_profiles")
-            else set()
-        )
-        if (
-            app.config.get("DOMAIN_REPOSITORIES_ENABLED")
-            and user_tables.issubset(set(inspector.get_table_names()))
-            and "chronic_types" in profile_columns
-        ):
-            migration_key = "user-repositories-v1"
-            if not store.domain_migrations.get(migration_key):
-                bootstrap_user_data(store)
-                store.domain_migrations[migration_key] = True
-            if has_state_table:
-                store.persist()
+        # Production never imports the demonstration user into an empty database.
+        # Import state belongs to this app/database, not the module singleton.
+        if app.config["SEED_DEMO"] and not app.config.get("MIGRATION_ONLY"):
+            _bootstrap_demo(app, seed)
 
     @app.errorhandler(413)
     def file_too_large(_error):
@@ -260,9 +198,57 @@ def create_app(config_class=Config):
     @app.errorhandler(Exception)
     def unexpected_error(error):
         if isinstance(error, HTTPException):
-            return {"code": error.code * 100 + 1, "message": error.description, "data": None}, error.code
+            return {
+                "code": error.code * 100 + 1,
+                "message": error.description,
+                "data": None,
+            }, error.code
         app.logger.exception("Unhandled application error", exc_info=error)
         db.session.rollback()
         return {"code": 50001, "message": "服务器内部错误", "data": None}, 500
 
     return app
+
+
+def _bootstrap_demo(app, store):
+    """Import legacy demo state only into an empty or recognized demo database."""
+    if not app.config.get("DOMAIN_REPOSITORIES_ENABLED"):
+        return
+    inspector = inspect(db.engine)
+    tables = set(inspector.get_table_names())
+    # The CLI constructs an app before applying migrations. Do not touch an old schema.
+    for table, fields in {
+        "users": {"unionid", "token_version"},
+        "user_consents": {"withdrawn_at"},
+        "vital_records": {"demo_fields"},
+        "food_items": {"unit"},
+    }.items():
+        if table not in tables or not fields.issubset(
+            {c["name"] for c in inspector.get_columns(table)}
+        ):
+            return
+    if not set(db.metadata.tables).issubset(tables):
+        return
+
+    persist = app.config.get("PERSIST_DEMO_STATE")
+    loaded = persist and store.load_persisted_state()
+    owner = db.session.execute(db.text("SELECT id, openid FROM users ORDER BY id LIMIT 1")).first()
+    if owner and (not loaded or owner.id != 1 or owner.openid != "demo-openid"):
+        return
+    if not loaded and persist:
+        store.persist()
+
+    for key, importer in (
+        ("reference", bootstrap_reference_data),
+        ("user", bootstrap_user_data),
+        ("daily", bootstrap_daily_data),
+        ("task-alert", bootstrap_task_alert_data),
+        ("report", bootstrap_report_data),
+        ("ai", bootstrap_ai_data),
+    ):
+        marker = f"{key}-repositories-v1"
+        if not store.domain_migrations.get(marker):
+            importer(store)
+            store.domain_migrations[marker] = True
+            if persist:
+                store.persist()

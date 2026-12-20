@@ -1,6 +1,6 @@
 import { createReadStream, existsSync, statSync } from "node:fs"
 import { createServer } from "node:http"
-import { extname, join, normalize, resolve } from "node:path"
+import { extname, join, normalize, resolve, sep } from "node:path"
 import { fileURLToPath } from "node:url"
 
 const root = resolve(fileURLToPath(new URL(".", import.meta.url)))
@@ -11,14 +11,23 @@ const mimeTypes = {
   ".json": "application/json; charset=utf-8"
 }
 
-createServer((req, res) => {
-  const pathname = decodeURIComponent(new URL(req.url || "/", "http://localhost").pathname)
+const port = Number(process.env.PORT || 80)
+if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error("PORT 参数无效")
+
+const server = createServer((req, res) => {
+  let pathname
+  try {
+    pathname = decodeURIComponent(new URL(req.url || "/", "http://localhost").pathname)
+  } catch {
+    res.writeHead(400).end()
+    return
+  }
   const requestPath = pathname === "/" ? "index.html" : pathname.replace(/^[/\\]+/, "")
   const safePath = normalize(requestPath).replace(/^(\.\.[/\\])+/, "")
   const candidate = join(root, safePath)
   const filePath = resolve(candidate)
 
-  if (!filePath.startsWith(root) || !existsSync(filePath) || !statSync(filePath).isFile()) {
+  if (pathname.includes("\0") || !filePath.startsWith(root + sep) || !existsSync(filePath) || !statSync(filePath).isFile()) {
     res.writeHead(404, { "content-type": "text/plain; charset=utf-8" })
     res.end("Not found")
     return
@@ -29,4 +38,5 @@ createServer((req, res) => {
     "cache-control": "no-store"
   })
   createReadStream(filePath).pipe(res)
-}).listen(80, "0.0.0.0")
+})
+server.listen(port, "0.0.0.0", () => console.log(`ThreeHighs http://localhost:${server.address().port}`))

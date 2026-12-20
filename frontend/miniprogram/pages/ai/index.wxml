@@ -5,22 +5,15 @@
     </view>
     <view class="assistant-info">
       <text class="assistant-title">健康对话助手</text>
-      <text class="assistant-desc">结合每日记录、体检报告和知识库给出建议</text>
+      <text class="assistant-desc">展示首条、末条和随机一条资料，仅供演示，不作诊断。</text>
     </view>
-    <text class="online-pill">在线</text>
-  </view>
-
-  <view class="context-strip">
-    <view class="context-item" wx:for="{{contextCards}}" wx:key="label">
-      <text class="context-value">{{item.value}}</text>
-      <text class="context-label">{{item.label}}</text>
-    </view>
+    <text class="online-pill">演示</text>
   </view>
 
   <view class="section compact-section">
     <view class="section-head">
       <text class="section-title">快捷提问</text>
-      <text class="section-note">点击后生成对话</text>
+      <text class="section-note">点击即发送</text>
     </view>
     <scroll-view class="quick-scroll" scroll-x="true" show-scrollbar="false">
       <view
@@ -39,13 +32,14 @@
     <view class="chat-head">
       <view>
         <text class="chat-title">当前对话</text>
-        <text class="chat-subtitle">{{isBackendConnected ? '已连接 Flask AI 接口' : '本地演示数据'}}</text>
+        <text class="chat-subtitle">{{isOpening ? '正在打开对话…' : isSending ? '正在查找资料…' : '回复来自资料库'}}</text>
       </view>
-      <button class="clear-button" bindtap="createNewConversation">新对话</button>
+      <button class="clear-button" disabled="{{isSending}}" bindtap="createNewConversation">新对话</button>
     </view>
 
-    <view class="chat-list">
-      <view class="message-row {{item.role}}" wx:for="{{messages}}" wx:key="text">
+    <scroll-view class="chat-list" scroll-y scroll-into-view="{{lastId}}">
+      <view wx:if="{{!messages.length && !isOpening}}" class="muted">选择快捷问题，或在下方输入问题。</view>
+      <view class="message-row {{item.role}}" wx:for="{{messages}}" wx:key="id" id="msg-{{item.id}}">
         <view class="bubble-avatar {{item.role}}">
           <text>{{item.role === 'user' ? '我' : 'AI'}}</text>
         </view>
@@ -59,29 +53,30 @@
           </view>
         </view>
       </view>
-    </view>
+    </scroll-view>
 
     <view class="chat-input">
       <input
         class="real-chat-input"
         value="{{draftText}}"
         placeholder="输入你的健康问题"
-        maxlength="200"
+        maxlength="200" disabled="{{isSending || isOpening}}"
         confirm-type="send"
         bindinput="editDraftText"
         bindconfirm="sendCurrentQuestion"
       />
-      <button class="send-button" bindtap="sendCurrentQuestion" disabled="{{isSending}}">{{isSending ? '发送中' : '发送'}}</button>
+      <button class="send-button" bindtap="sendCurrentQuestion" disabled="{{isSending || isOpening || !draftText}}">{{isSending ? '发送中' : '发送'}}</button>
     </view>
   </view>
 
   <view class="section">
     <view class="section-head">
       <text class="section-title">对话记录</text>
-      <text class="section-note">最近咨询</text>
+      <text class="tag" bindtap="refreshHistory">刷新</text>
     </view>
+    <text wx:if="{{historyHint}}" class="muted">{{historyHint}}</text>
     <view class="history-list">
-      <view class="history-row" wx:for="{{chatRecords}}" wx:key="title" data-id="{{item.id}}" bindtap="openConversationFromHistory">
+      <view class="history-row {{currentConversationId === item.id ? 'selected' : ''}}" wx:for="{{chatRecords}}" wx:key="id" data-id="{{item.id}}" bindtap="openConversationFromHistory">
         <view>
           <text class="history-title">{{item.title}}</text>
           <text class="history-desc">{{item.desc}}</text>
@@ -93,50 +88,19 @@
 
   <view class="section">
     <view class="section-head">
-      <text class="section-title">风险摘要</text>
+      <text class="section-title">今日指标（演示）</text>
       <text class="section-note">来自每日记录</text>
     </view>
-    <view class="grid">
+    <text wx:if="{{contextHint}}" class="muted">{{contextHint}}</text>
+    <view wx:else class="grid">
       <view class="grid-item" wx:for="{{riskSummary}}" wx:key="label">
         <view class="card risk-card">
           <text class="muted">{{item.label}}</text>
-          <text class="risk-value">{{item.value}}</text>
+          <text class="risk-value">{{item.value}} {{item.unit}}</text>
           <text class="tag tag-warn">{{item.status}}</text>
         </view>
       </view>
     </view>
   </view>
 
-  <view class="section">
-    <view class="section-head">
-      <text class="section-title">本次建议</text>
-      <text class="section-note">可生成今日计划</text>
-    </view>
-    <view class="card suggestion-card" wx:for="{{suggestions}}" wx:key="title">
-      <view class="row">
-        <text class="suggestion-title">{{item.title}}</text>
-        <text class="tag">个性化</text>
-      </view>
-      <text class="suggestion-desc">{{item.desc}}</text>
-      <view class="tag-row">
-        <text class="tag mini-tag" wx:for="{{item.tags}}" wx:key="*this">{{item}}</text>
-      </view>
-    </view>
-  </view>
-
-  <view class="section">
-    <view class="section-head">
-      <text class="section-title">知识库命中</text>
-      <text class="section-note">向量检索</text>
-    </view>
-    <view class="list">
-      <view class="list-row" wx:for="{{hits}}" wx:key="name">
-        <view class="row">
-          <text class="meal-title">{{item.name}}</text>
-          <text class="tag">相似度 {{item.score}}</text>
-        </view>
-        <text class="hit-text">{{item.source}}</text>
-      </view>
-    </view>
-  </view>
 </view>

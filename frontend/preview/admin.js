@@ -1,5 +1,5 @@
-const API_BASE_URL = "http://localhost:5000/api/v1"
-let accessToken = sessionStorage.getItem("admin_access_token") || ""
+const adminTokenKey = "admin_access_token:" + apiPort
+let accessToken = sessionStorage.getItem(adminTokenKey) || ""
 let modalContext = null
 const state = {
   users: [], reports: [], foods: [], announcements: [],
@@ -31,13 +31,16 @@ async function api(path, options = {}) {
   const payload = await response.json()
   if (response.status === 401 || response.status === 403) {
     accessToken = ""
-    sessionStorage.removeItem("admin_access_token")
+    sessionStorage.removeItem(adminTokenKey)
     showLogin()
+    throw new Error(payload.message || "请重新登录")
   }
   return payload
 }
 
 function showLogin() {
+  closeModal()
+  $(".modal-fields").replaceChildren()
   $(".login-gate").hidden = false
   $(".login-card input[name='password']").value = ""
 }
@@ -59,11 +62,12 @@ async function loginAdmin(event) {
     }).then((item) => item.json())
     if (response.code !== 0) throw new Error(response.message || "登录失败")
     accessToken = response.data.token
-    sessionStorage.setItem("admin_access_token", accessToken)
+    sessionStorage.setItem(adminTokenKey, accessToken)
     $(".admin-user strong").textContent = response.data.user.display_name
+    form.reset()
     hideLogin()
     await init()
-    toast("管理员登录成功")
+    if (accessToken) toast("管理员登录成功")
   } catch (error) {
     toast(error.message || "登录失败", true)
   } finally {
@@ -72,11 +76,20 @@ async function loginAdmin(event) {
   }
 }
 
-function logoutAdmin() {
+async function logoutAdmin() {
+  const token = accessToken
   accessToken = ""
-  sessionStorage.removeItem("admin_access_token")
+  sessionStorage.removeItem(adminTokenKey)
   showLogin()
-  toast("已退出管理后台")
+  try {
+    const result = await fetch(API_BASE_URL + "/auth/logout", {
+      method: "POST", headers: { Authorization: "Bearer " + token }
+    })
+    if (!result.ok && result.status !== 401) throw Error()
+    if (!accessToken) toast("已退出管理后台")
+  } catch (_) {
+    if (!accessToken) toast("已清除本地登录，服务端会话注销未确认", true)
+  }
 }
 
 function toast(message, error = false) {
@@ -93,7 +106,7 @@ function setConnection(online) {
   $(".connection-text").textContent = online ? "已连接 Flask 后端" : "后端连接失败"
 }
 
-const statusText = (status) => ({ uploaded: "待识别", recognizing: "识别中", extracting: "提取中", review_pending: "待复核", completed: "已完成", rejected: "已驳回" })[status] || status
+const statusText = (status) => ({ uploaded: "待识别", failed: "识别失败", recognizing: "识别中", extracting: "提取中", review_pending: "待复核", completed: "已完成", rejected: "已驳回" })[status] || status
 const statusClass = (status) => status === "review_pending" ? "warn" : status === "rejected" ? "danger" : status === "completed" ? "" : "muted"
 const chronicText = (types = []) => types.map((item) => ({ hypertension: "高血压", diabetes: "糖尿病", hyperlipidemia: "高血脂" })[item] || item).join("、") || "未填写"
 const dateText = (value) => value ? String(value).replace("T", " ").slice(0, 16) : "-"
@@ -122,7 +135,7 @@ function updateBatchToolbar(kind) {
   toolbar.querySelector("strong").textContent = count
   toolbar.querySelectorAll("button").forEach((button) => { button.disabled = count === 0 })
   const selectAll = document.querySelector(`[data-select-all="${kind}"]`)
-  const pageItems = state[kind]
+  const pageItems = selectableItems(kind)
   if (selectAll) {
     selectAll.checked = pageItems.length > 0 && pageItems.every((item) => state.selected[kind].has(item.id))
     selectAll.indeterminate = !selectAll.checked && pageItems.some((item) => state.selected[kind].has(item.id))
@@ -141,9 +154,11 @@ async function loadDashboard() {
     const element = document.querySelector(`[data-stat="${key}"]`)
     if (element) element.textContent = value
   })
-  $(".dashboard-users").innerHTML = response.data.users.length ? response.data.users.map((user) => `
-    <div class="dashboard-user"><span>${escapeHtml(user.name.slice(0, 1))}</span><div><strong>${escapeHtml(user.name)}</strong><small>${escapeHtml(user.type)}</small></div><em class="tag warn">${escapeHtml(user.risk)}</em></div>
-  `).join("") : '<div class="empty">暂无重点关注用户</div>'
+  const pending = await api("/admin/reports?page=1&page_size=5&status=review_pending")
+  if (pending.code !== 0) throw new Error(pending.message)
+  $(".dashboard-users").innerHTML = pending.data.items.map(report => `
+    <div class="dashboard-user"><div><strong>${escapeHtml(report.file_name)}</strong><small>${escapeHtml(report.user_name)}</small></div><em class="tag warn">待复核</em></div>
+  `).join("") || '<div class="empty">暂无待复核报告</div>'
 }
 
 async function loadUsers() {
@@ -154,7 +169,7 @@ async function loadUsers() {
   if (rewindInvalidPage("users", response.data)) return loadUsers()
   state.users = response.data.items
   $("#users-body").innerHTML = state.users.length ? state.users.map((user) => `
-    <tr><td class="name-cell"><strong>${escapeHtml(user.nickname)}</strong><small>ID ${user.id}${user.last_login_at ? ` · 最近登录 ${escapeHtml(dateText(user.last_login_at))}` : " · 尚未登录"}</small></td><td>${user.age || "-"} 岁</td><td>${escapeHtml(user.phone || "-")}</td><td><span class="tag">${escapeHtml(chronicText(user.chronic_types))}</span></td><td><span class="tag ${user.status === 1 ? "" : "danger"}">${user.status === 1 ? "正常" : "已停用"}</span></td><td>${escapeHtml(dateText(user.created_at))}</td><td><div class="row-actions"><button data-action="edit-user" data-id="${user.id}">编辑档案</button></div></td></tr>
+    <tr><td class="name-cell"><strong>${escapeHtml(user.nickname)}</strong><small>ID ${user.id}${user.last_login_at ? ` · 最近登录 ${escapeHtml(dateText(user.last_login_at))}` : " · 尚未登录"}</small></td><td>${user.age || "-"} 岁</td><td>${maskPhone(user.phone_masked || user.phone)}</td><td><span class="tag">${escapeHtml(chronicText(user.chronic_types))}</span></td><td><span class="tag ${user.status === 1 ? "" : "danger"}">${user.status === 1 ? "正常" : "已停用"}</span></td><td>${escapeHtml(dateText(user.created_at))}</td><td><div class="row-actions"><button data-action="edit-user" data-id="${user.id}">编辑档案</button></div></td></tr>
   `).join("") : '<tr><td class="empty" colspan="7">没有匹配的用户</td></tr>'
   renderPagination("users", response.data)
 }
@@ -168,7 +183,7 @@ async function loadReports() {
   state.reports = response.data.items
   resetSelection("reports")
   $("#reports-body").innerHTML = state.reports.length ? state.reports.map((report) => `
-    <tr><td><input type="checkbox" data-select-item="reports" data-id="${report.id}" aria-label="选择报告 ${escapeHtml(report.file_name)}" /></td><td class="name-cell"><strong>${escapeHtml(report.file_name)}</strong><small>${escapeHtml(dateText(report.created_at))}</small></td><td>${escapeHtml(report.user_name)}</td><td><span class="tag ${statusClass(report.status)}">${escapeHtml(statusText(report.status))}</span></td><td>${report.confidence == null ? "-" : `${Math.round(report.confidence * 100)}%`}</td><td title="${escapeHtml(report.summary)}">${escapeHtml(report.summary || "暂无摘要").slice(0, 24)}</td><td><div class="row-actions"><button data-action="review-report" data-id="${report.id}">审核</button></div></td></tr>
+    <tr><td><input type="checkbox" data-select-item="reports" ${report.status !== "review_pending" ? "disabled" : ""} data-id="${report.id}" aria-label="选择报告 ${escapeHtml(report.file_name)}" /></td><td class="name-cell"><strong>${escapeHtml(report.file_name)}</strong><small>${escapeHtml(dateText(report.created_at))}</small></td><td>${escapeHtml(report.user_name)}</td><td><span class="tag ${statusClass(report.status)}">${escapeHtml(statusText(report.status))}</span></td><td>${report.confidence == null ? "-" : `${Math.round(report.confidence * 100)}%`}</td><td title="${escapeHtml(report.summary)}">${escapeHtml(report.summary || "暂无摘要").slice(0, 24)}</td><td><div class="row-actions"><button data-action="review-report" ${report.status !== "review_pending" ? "disabled" : ""} data-id="${report.id}">审核</button></div></td></tr>
   `).join("") : '<tr><td class="empty" colspan="7">该状态下暂无报告</td></tr>'
   updateBatchToolbar("reports")
   renderPagination("reports", response.data)
@@ -214,12 +229,12 @@ function openModal(type, item = null) {
     subtitle.textContent = `${item.nickname} · 用户 ID ${item.id} · 当前 BMI ${item.bmi || "未计算"}`
     fields.innerHTML = `
       <label><span>昵称</span><input name="nickname" maxlength="30" value="${escapeHtml(item.nickname)}" required /></label>
-      <label><span>手机号</span><input name="phone" inputmode="numeric" maxlength="11" value="${escapeHtml(item.phone || "")}" placeholder="可留空" /></label>
+      <label><span>手机号</span><input name="phone" inputmode="numeric" maxlength="11" pattern="1[3-9][0-9]{9}" autocomplete="off" placeholder="${maskPhone(item.phone_masked || item.phone)} · 留空不改" /></label>
       <label><span>账号状态</span><select name="status"><option value="1" ${item.status === 1 ? "selected" : ""}>正常（允许登录）</option><option value="0" ${item.status === 0 ? "selected" : ""}>停用（立即退出）</option></select></label>
       <label><span>性别</span><select name="gender"><option value="">未填写</option>${["男", "女", "其他"].map((value) => `<option value="${value}" ${item.gender === value ? "selected" : ""}>${value}</option>`).join("")}</select></label>
-      <label><span>年龄</span><input name="age" type="number" min="1" max="120" value="${escapeHtml(item.age || "")}" required /></label>
-      <label><span>身高 cm</span><input name="height_cm" type="number" min="80" max="240" step="0.1" value="${escapeHtml(item.height_cm || "")}" required /></label>
-      <label><span>体重 kg</span><input name="weight_kg" type="number" min="20" max="300" step="0.1" value="${escapeHtml(item.weight_kg || "")}" required /></label>
+      <label><span>年龄</span><input name="age" type="number" min="1" max="120" value="${escapeHtml(item.age || "")}" /></label>
+      <label><span>身高 cm</span><input name="height_cm" type="number" min="80" max="240" step="0.1" value="${escapeHtml(item.height_cm || "")}" /></label>
+      <label><span>体重 kg</span><input name="weight_kg" type="number" min="20" max="300" step="0.1" value="${escapeHtml(item.weight_kg || "")}" /></label>
       <fieldset class="wide check-group"><legend>慢病类型</legend>${[["hypertension", "高血压"], ["diabetes", "糖尿病"], ["hyperlipidemia", "高血脂"]].map(([value, label]) => `<label><input type="checkbox" name="chronic_types" value="${value}" ${selectedTypes.has(value) ? "checked" : ""} /><span>${label}</span></label>`).join("")}</fieldset>
       <label class="wide"><span>既往病史</span><textarea name="medical_history" maxlength="1000" placeholder="填写既往疾病或检查情况">${escapeHtml(item.medical_history || "")}</textarea></label>
       <label class="wide"><span>用药情况</span><textarea name="medication" maxlength="1000" placeholder="填写当前用药名称和剂量">${escapeHtml(item.medication || "")}</textarea></label>`
@@ -237,7 +252,7 @@ function openModal(type, item = null) {
   } else {
     title.textContent = "审核体检报告"
     subtitle.textContent = `${item.file_name} · ${item.user_name}`
-    fields.innerHTML = `<label class="wide"><span>审核结论</span><select name="status"><option value="completed">审核通过</option><option value="rejected">驳回报告</option><option value="review_pending">保留待复核</option></select></label><label class="wide"><span>审核说明</span><textarea name="review_note" maxlength="500" placeholder="填写审核依据或需要重新识别的原因">${escapeHtml(item.summary || "")}</textarea></label>`
+    fields.innerHTML = `<label class="wide"><span>审核结论</span><select name="status"><option value="completed">审核通过</option><option value="rejected">驳回报告</option><option value="review_pending">保留待复核</option></select></label><label class="wide"><span>审核说明</span><textarea name="review_note" maxlength="500" placeholder="填写审核依据或需要重新识别的原因"></textarea></label>`
   }
   $(".modal-backdrop").hidden = false
 }
@@ -251,9 +266,11 @@ async function submitModal(event) {
   let response
   if (modalContext.type === "user") {
     const data = Object.fromEntries(formData)
-    data.age = Number(data.age)
-    data.height_cm = Number(data.height_cm)
-    data.weight_kg = Number(data.weight_kg)
+    if (!data.phone) delete data.phone
+    for (const key of ["age", "height_cm", "weight_kg"]) {
+      if (data[key]) data[key] = Number(data[key])
+      else delete data[key]
+    }
     data.status = Number(data.status)
     data.chronic_types = formData.getAll("chronic_types")
     if (data.status === 0 && modalContext.initialStatus !== 0 && !window.confirm("停用后该用户现有登录会立即失效，确认继续吗？")) return
@@ -336,11 +353,15 @@ async function handleAction(event) {
   }
 }
 
+function selectableItems(kind) {
+  return state[kind].filter(item => kind !== "reports" || item.status === "review_pending")
+}
+
 function handleSelection(event) {
   const selectAll = event.target.closest("[data-select-all]")
   if (selectAll) {
     const kind = selectAll.dataset.selectAll
-    state[kind].forEach((item) => selectAll.checked ? state.selected[kind].add(item.id) : state.selected[kind].delete(item.id))
+    selectableItems(kind).forEach((item) => selectAll.checked ? state.selected[kind].add(item.id) : state.selected[kind].delete(item.id))
     document.querySelectorAll(`[data-select-item="${kind}"]`).forEach((checkbox) => { checkbox.checked = selectAll.checked })
     updateBatchToolbar(kind)
     return
@@ -379,9 +400,10 @@ async function init() {
 }
 
 $$(".sidebar nav button").forEach((button) => button.addEventListener("click", () => switchView(button.dataset.view)))
-document.addEventListener("click", handleAction)
+const catchError = handler => event => handler(event).catch(error => toast(error.message, true))
+document.addEventListener("click", catchError(handleAction))
 document.addEventListener("change", handleSelection)
-$(".modal-card").addEventListener("submit", submitModal)
+$(".modal-card").addEventListener("submit", catchError(submitModal))
 $(".modal-close").addEventListener("click", closeModal)
 $(".modal-cancel").addEventListener("click", closeModal)
 $(".modal-backdrop").addEventListener("click", (event) => { if (event.target === event.currentTarget) closeModal() })

@@ -1,94 +1,145 @@
+from datetime import date
 from pathlib import Path
 from uuid import uuid4
-from pathlib import Path
 
-from flask import current_app, request
+from flask import current_app, g, request
 from flask_restful import Resource
-from werkzeug.utils import secure_filename
+from werkzeug.exceptions import RequestEntityTooLarge
 
-from app.api.common.responses import fail, pagination_args, success
 from app.api.common.identity import current_user_id
+from app.api.common.responses import fail, pagination_args, success
+from app.extensions import db
 from app.services.demo_store import today_str, store
+from app.services.report_files import (
+    FORMATS,
+    ReportError,
+    managed_path,
+    read_bytes,
+    upload_root,
+    validate_upload,
+)
+from app.services.report_indicators import validate_items
 
 
-class ReportUploadResource(Resource):
+class UserReportResource(Resource):
+    def dispatch_request(self, *args, **kwargs):
+        identity = getattr(g, "identity", None)
+        if identity is not None and identity.get("role") != "user":
+            return fail("请使用用户账号访问报告", 40301, 403)
+        if kwargs.get("report_id", 0) > 2**63 - 1:
+            return fail("报告不存在", 40401, 404)
+        try:
+            return super().dispatch_request(*args, **kwargs)
+        except RequestEntityTooLarge:
+            return fail("上传文件过大", 41301, 413)
+        except ReportError as exc:
+            return fail(str(exc))
+
+
+def _result(data, message="success"):
+    if data is None:
+        return fail("报告不存在", 40401, 404)
+    if data is False:
+        return fail("当前报告状态不允许此操作，请刷新后重试", 40901, 409)
+    return success(data, message)
+
+
+def _payload():
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        raise ReportError("请提交 JSON 对象")
+    return body
+
+
+class ReportUploadResource(UserReportResource):
     def post(self):
         upload = request.files.get("file")
-        if not upload:
-            return fail("请上传图片或 PDF 文件")
-
-        raw_name = upload.filename or "report.pdf"
-        suffix = Path(raw_name).suffix.lower()
-        allowed_suffixes = {".jpg", ".jpeg", ".png", ".webp", ".pdf"}
-        if suffix not in allowed_suffixes:
-            return fail("仅支持 JPG、PNG、WEBP 或 PDF 文件")
-
-        safe_original_name = secure_filename(raw_name)
-        filename = f"{uuid4().hex}{suffix}"
+        if not upload or len(request.files.getlist("file")) != 1:
+            return fail("请上传一份图片或 PDF 文件")
+        name = Path(upload.filename.replace("\\", "/")).name.strip()
+        suffix = Path(name).suffix.lower()
+        if suffix not in FORMATS or len(name) > 255 or not name.isprintable():
+            return fail("文件名无效，仅支持 JPG、PNG、WEBP 或 PDF 文件")
         file_type = "pdf" if suffix == ".pdf" else "image"
-        upload_dir = Path(current_app.config["UPLOAD_FOLDER"])
-        upload_dir.mkdir(parents=True, exist_ok=True)
-        save_path = upload_dir / filename
-        upload.save(save_path)
+        source = request.form.get("source", file_type)
+        if source not in ("pdf", "image", "camera", "album", "manual"):
+            return fail("不支持该上传来源")
+        report_date = request.form.get("report_date", today_str())
+        try:
+            if date.fromisoformat(report_date).isoformat() != report_date:
+                raise ValueError
+        except ValueError:
+            return fail("报告日期需为有效的 YYYY-MM-DD")
+        content = read_bytes(upload.stream)
+        validate_upload(content, suffix)
+        root = upload_root()
+        path = root / f"{uuid4().hex}{suffix}"
+        created = False
+        try:
+            root.mkdir(parents=True, exist_ok=True)
+            with path.open("xb") as stream:
+                created = True
+                stream.write(content)
+            return success(
+                store.upload_report(
+                    file_name=name,
+                    file_type=file_type,
+                    source=source,
+                    report_date=report_date,
+                    file_url=str(path),
+                    user_id=current_user_id(),
+                )
+            )
+        except Exception:
+            db.session.rollback()
+            if created:
+                try:
+                    path.unlink(missing_ok=True)
+                except OSError:
+                    current_app.logger.error("Report upload rollback cleanup failed")
+            return fail("报告保存失败，请重试", 50001, 500)
 
-        return success(store.upload_report(
-            file_name=safe_original_name or f"report{suffix}",
-            file_type=file_type,
-            source=request.form.get("source", file_type),
-            report_date=request.form.get("report_date", today_str()),
-            file_url=str(save_path),
-            user_id=current_user_id(),
-        ))
 
-
-class ReportRecognizeResource(Resource):
+class ReportRecognizeResource(UserReportResource):
     def post(self, report_id):
-        data = store.start_recognition(report_id, current_user_id())
-        if data is None:
-            return fail("报告不存在", 40401, 404)
-        return success(data)
+        return _result(store.start_recognition(report_id, current_user_id()))
 
 
-class ReportProgressResource(Resource):
+class ReportProgressResource(UserReportResource):
     def get(self, report_id):
-        data = store.report_progress(report_id, current_user_id())
-        if data is None:
-            return fail("报告不存在", 40401, 404)
-        return success(data)
+        return _result(store.report_progress(report_id, current_user_id()))
 
 
-class ReportDetailResource(Resource):
+class ReportDetailResource(UserReportResource):
     def get(self, report_id):
-        data = store.report_detail(report_id, current_user_id())
-        if data is None:
-            return fail("报告不存在", 40401, 404)
-        return success(data)
+        return _result(store.report_detail(report_id, current_user_id()))
 
     def patch(self, report_id):
-        payload = request.get_json(silent=True) or {}
+        payload = _payload()
         if payload.get("action") != "confirm":
             return fail("仅支持 action=confirm")
-        data = store.confirm_report(report_id, str(payload.get("review_note", ""))[:500], current_user_id())
-        if data is None:
-            return fail("报告不存在", 40401, 404)
-        if data is False:
-            return fail("报告尚无可确认的指标")
-        return success(data, "报告已确认")
+        note = payload.get("review_note", "")
+        if not isinstance(note, str) or len(note) > 500:
+            return fail("备注应为 500 字以内的文本")
+        return _result(
+            store.confirm_report(report_id, note.strip(), current_user_id()), "报告已确认"
+        )
 
     def delete(self, report_id):
         data = store.delete_report(report_id, current_user_id())
         if data is None:
             return fail("报告不存在", 40401, 404)
-        file_url = data.get("file_url")
-        if file_url:
-            upload_dir = Path(current_app.config["UPLOAD_FOLDER"]).resolve()
-            file_path = Path(file_url).resolve()
-            if file_path.is_relative_to(upload_dir) and file_path.is_file():
-                file_path.unlink()
+        try:
+            path = managed_path(data.get("file_url"))
+            if path:
+                path.unlink(missing_ok=True)
+        except OSError:
+            current_app.logger.error("Report %s file cleanup failed", report_id)
+            return fail("报告记录已删除，但文件清理失败", 50001, 500)
         return success(True, "报告已删除")
 
 
-class ReportIndicatorsResource(Resource):
+class ReportIndicatorsResource(UserReportResource):
     def get(self, report_id):
         user_id = current_user_id()
         if store.report_detail(report_id, user_id) is None:
@@ -96,37 +147,13 @@ class ReportIndicatorsResource(Resource):
         return success(store.report_indicators(report_id, user_id))
 
     def put(self, report_id):
-        payload = request.get_json(silent=True) or {}
-        items = payload.get("items")
-        if not isinstance(items, list) or not items:
-            return fail("指标列表不能为空")
-        allowed_statuses = {"normal", "high", "low", "abnormal"}
-        normalized = []
-        for index, item in enumerate(items, start=1):
-            name = str(item.get("indicator_name", "")).strip()
-            value = str(item.get("value", "")).strip()
-            status = item.get("status", item.get("result_status", "normal"))
-            if not name or not value:
-                return fail(f"第 {index} 项指标名称和值不能为空")
-            if status not in allowed_statuses:
-                return fail(f"第 {index} 项指标状态无效")
-            normalized.append({
-                "indicator_name": name[:100],
-                "indicator_code": str(item.get("indicator_code", ""))[:50] or None,
-                "value": value[:50],
-                "unit": str(item.get("unit", ""))[:30] or None,
-                "reference_range": str(item.get("reference_range", ""))[:100] or None,
-                "status": status,
-                "result_status": status,
-                "risk_level": item.get("risk_level", "low") if item.get("risk_level") in {"low", "medium", "high"} else "low",
-            })
-        data = store.update_report_indicators(report_id, normalized, current_user_id())
-        if data is None:
-            return fail("报告不存在", 40401, 404)
-        return success(data, "指标已保存")
+        items = validate_items(_payload().get("items"))
+        return _result(
+            store.update_report_indicators(report_id, items, current_user_id()), "指标已保存"
+        )
 
 
-class ReportHistoryResource(Resource):
+class ReportHistoryResource(UserReportResource):
     def get(self):
         page, page_size = pagination_args(default_page_size=10)
         return success(store.report_history(page, page_size, current_user_id()))

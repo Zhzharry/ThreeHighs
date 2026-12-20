@@ -1,0 +1,6 @@
+# Local validation and PDF text extraction
+Pillow>=10
+pypdf>=6
+
+# Optional for local image OCR. Without it users can enter indicators manually.
+rapidocr-onnxruntime>=1.3,<2

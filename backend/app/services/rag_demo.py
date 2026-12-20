@@ -12,6 +12,7 @@ from app.models import (
     HealthAlert,
     HealthProfile,
     ReportIndicator,
+    MedicalReport,
     VitalRecord,
 )
 
@@ -22,28 +23,6 @@ class RagChunk:
     source: str
     source_id: str
     content: str
-
-
-FALLBACK_CHUNKS = [
-    RagChunk(
-        position="fallback",
-        source="health_knowledge",
-        source_id="diet_001",
-        content="空腹血糖偏高人群晚餐应减少精制主食，优先选择全谷物、豆制品和深色蔬菜。",
-    ),
-    RagChunk(
-        position="fallback",
-        source="health_knowledge",
-        source_id="pressure_001",
-        content="血压偏高时应连续记录早晚血压，控制盐分摄入，并关注睡眠和情绪变化。",
-    ),
-    RagChunk(
-        position="fallback",
-        source="health_knowledge",
-        source_id="report_001",
-        content="体检报告异常指标需要结合参考范围、既往病史和复查结果综合判断。",
-    ),
-]
 
 
 def _text(value):
@@ -58,134 +37,132 @@ def _text(value):
 
 def _shorten(value, limit=220):
     text = " ".join(_text(value).split())
-    return text if len(text) <= limit else text[: limit - 1] + "..."
+    return text if len(text) <= limit else text[: limit - 3] + "..."
 
 
-def _append(chunks, source, source_id, content):
-    text = _shorten(content)
-    if text:
-        chunks.append(RagChunk("", source, _text(source_id), text))
+def _sources(user_id, use_daily_context):
+    """Keep the original concatenation order. Never query private tables in public mode."""
+    if use_daily_context:
+        for model, order in (
+            (HealthProfile, (HealthProfile.id,)),
+            (DailyRecord, (DailyRecord.record_date, DailyRecord.id)),
+            (VitalRecord, (VitalRecord.measured_at, VitalRecord.id)),
+            (ReportIndicator, (ReportIndicator.id,)),
+            (HealthAlert, (HealthAlert.created_at, HealthAlert.id)),
+        ):
+            query = model.query.filter_by(user_id=user_id)
+            if model is ReportIndicator:
+                query = query.join(
+                    MedicalReport, MedicalReport.id == ReportIndicator.report_id
+                ).filter(MedicalReport.status == "completed", MedicalReport.user_id == user_id)
+            yield model, query, order
+
+    yield FoodItem, FoodItem.query, (FoodItem.id,)
+    yield (
+        Announcement,
+        Announcement.query.filter_by(publish_status="published"),
+        (
+            Announcement.created_at,
+            Announcement.id,
+        ),
+    )
 
 
-def _collect_user_chunks(user_id):
-    chunks = []
-
-    profile = HealthProfile.query.filter_by(user_id=user_id).order_by(HealthProfile.id.asc()).first()
-    if profile:
-        chronic_types = "、".join(profile.chronic_types or []) or "未填写"
-        _append(
-            chunks,
-            "health_profiles",
-            profile.id,
-            (
-                f"健康档案：性别{profile.gender or '未填写'}，年龄{profile.age or '未填写'}，"
-                f"BMI {_text(profile.bmi) or '未填写'}，慢病类型{chronic_types}，"
-                f"既往病史{profile.medical_history or '未填写'}，用药{profile.medication or '未填写'}。"
-            ),
+def _format(row):
+    if isinstance(row, HealthProfile):
+        chronic_types = "、".join(row.chronic_types or []) or "未填写"
+        return (
+            f"健康档案：性别{row.gender or '未填写'}，年龄{_text(row.age) or '未填写'}，"
+            f"BMI {_text(row.bmi) or '未填写'}，慢病类型{chronic_types}，"
+            f"既往病史{row.medical_history or '未填写'}，用药{row.medication or '未填写'}。"
         )
-
-    for row in DailyRecord.query.filter_by(user_id=user_id).order_by(DailyRecord.record_date.asc(), DailyRecord.id.asc()).all():
-        _append(
-            chunks,
-            "daily_records",
-            row.id,
-            f"每日记录：{_text(row.record_date)}，完成度{row.completion_rate or 0}%，健康评分{row.health_score or '未填写'}，小结{row.summary or '暂无'}。",
+    if isinstance(row, DailyRecord):
+        return (
+            f"每日记录：{_text(row.record_date)}，完成度{_text(row.completion_rate) or '未填写'}%，"
+            f"健康评分{_text(row.health_score) or '未填写'}，小结{row.summary or '暂无'}。"
         )
-
-    for row in VitalRecord.query.filter_by(user_id=user_id).order_by(VitalRecord.measured_at.asc(), VitalRecord.id.asc()).all():
-        _append(
-            chunks,
-            "vital_records",
-            row.id,
-            (
-                f"血压血糖：收缩压{row.systolic_pressure or '未填写'}mmHg，"
-                f"舒张压{row.diastolic_pressure or '未填写'}mmHg，"
-                f"空腹血糖{_text(row.fasting_glucose) or '未填写'}mmol/L，"
-                f"餐后血糖{_text(row.postprandial_glucose) or '未填写'}mmol/L。"
-            ),
+    if isinstance(row, VitalRecord):
+        return (
+            f"血压血糖：收缩压{_text(row.systolic_pressure) or '未填写'}mmHg，"
+            f"舒张压{_text(row.diastolic_pressure) or '未填写'}mmHg，"
+            f"空腹血糖{_text(row.fasting_glucose) or '未填写'}mmol/L，"
+            f"餐后血糖{_text(row.postprandial_glucose) or '未填写'}mmol/L。"
         )
-
-    for row in ReportIndicator.query.filter_by(user_id=user_id).order_by(ReportIndicator.id.asc()).all():
-        _append(
-            chunks,
-            "report_indicators",
-            row.id,
-            (
-                f"体检指标：{row.indicator_name}={row.value}{row.unit or ''}，"
-                f"参考范围{row.reference_range or '未填写'}，状态{row.result_status}，风险{row.risk_level}。"
-            ),
+    if isinstance(row, ReportIndicator):
+        return (
+            f"体检指标：{row.indicator_name}={row.value}{row.unit or ''}，"
+            f"参考范围{row.reference_range or '未填写'}，状态{row.result_status}，风险{row.risk_level}。"
         )
-
-    for row in HealthAlert.query.filter_by(user_id=user_id).order_by(HealthAlert.created_at.asc(), HealthAlert.id.asc()).all():
-        _append(
-            chunks,
-            "health_alerts",
-            row.id,
-            f"异常提醒：{row.title}，风险{row.risk_level}，说明{row.description or row.content}。",
+    if isinstance(row, HealthAlert):
+        return (
+            f"异常提醒：{row.title}，风险{row.risk_level}，说明{row.description or row.content}。"
         )
-
-    return chunks
-
-
-def _collect_global_chunks():
-    chunks = []
-    for row in FoodItem.query.order_by(FoodItem.id.asc()).all():
-        _append(
-            chunks,
-            "food_items",
-            row.id,
-            (
-                f"食物库：{row.name}，分类{row.category or '未分类'}，"
-                f"每{row.unit or '100g'}约{_text(row.calories_per_100g)}kcal，"
-                f"糖{_text(row.sugar_per_100g)}g，脂肪{_text(row.fat_per_100g)}g，盐{_text(row.salt_per_100g)}g。"
-            ),
+    if isinstance(row, FoodItem):
+        return (
+            f"食物库：{row.name}，分类{row.category or '未分类'}，"
+            f"每{row.unit or '100g'}约{_text(row.calories_per_100g)}kcal，"
+            f"糖{_text(row.sugar_per_100g)}g，脂肪{_text(row.fat_per_100g)}g，盐{_text(row.salt_per_100g)}g。"
         )
-
-    for row in Announcement.query.order_by(Announcement.created_at.asc(), Announcement.id.asc()).all():
-        _append(
-            chunks,
-            "announcements",
-            row.id,
-            f"系统公告：{row.title}。{row.content}",
-        )
-
-    return chunks
+    if isinstance(row, Announcement):
+        return f"系统公告：{row.title}。{row.content}"
+    raise TypeError("不支持的检索来源")
 
 
 class RagDemoService:
-    """Temporary no-LLM RAG facade for demo testing.
-
-    It returns the first, last and one deterministic-random chunk from the
-    database so the AI page can prove that retrieval and message persistence
-    are wired before a real model provider is configured.
-    """
+    """Select up to three distinct database records without calling an LLM."""
 
     @staticmethod
-    def retrieve(user_id, question=""):
-        chunks = _collect_user_chunks(user_id) + _collect_global_chunks()
-        if not chunks:
-            chunks = FALLBACK_CHUNKS
+    def retrieve(user_id, question="", use_daily_context=True):
+        if not isinstance(use_daily_context, bool):
+            raise ValueError("use_daily_context 必须是布尔值")
 
-        random_pool = chunks[1:-1] if len(chunks) > 2 else chunks
-        seed = f"{user_id}:{question}:{len(chunks)}"
-        random_chunk = random.Random(seed).choice(random_pool)
+        # Treat the ordered tables as one sequence without loading their contents.
+        sources = []
+        total = 0
+        for model, query, order in _sources(user_id, use_daily_context):
+            count = query.with_entities(model.id).count()
+            if count:
+                sources.append((total, count, query, order))
+                total += count
+        if not total:
+            return []
 
-        selected = [
-            RagChunk("first", chunks[0].source, chunks[0].source_id, chunks[0].content),
-            RagChunk("last", chunks[-1].source, chunks[-1].source_id, chunks[-1].content),
-            RagChunk("random", random_chunk.source, random_chunk.source_id, random_chunk.content),
-        ]
+        targets = [("first", 0)]
+        if total > 1:
+            targets.append(("last", total - 1))
+        if total > 2:
+            rng = random.Random(f"{user_id}:{question}:{total}")
+            targets.append(("random", rng.randrange(1, total - 1)))
+
+        selected = []
+        seen = set()
+        for position, index in targets:
+            for start, count, query, order in sources:
+                offset = index - start
+                if not 0 <= offset < count:
+                    continue
+                # Seek from the nearer end, reversing the tie-breaker as well.
+                if offset > count // 2:
+                    order = tuple(column.desc() for column in order)
+                    offset = count - offset - 1
+                row = query.order_by(*order).offset(offset).first()
+                if row is not None and (row.__tablename__, row.id) not in seen:
+                    seen.add((row.__tablename__, row.id))
+                    selected.append(
+                        RagChunk(position, row.__tablename__, str(row.id), _shorten(_format(row)))
+                    )
+                break
         return selected
 
     @classmethod
-    def answer(cls, user_id, question=""):
-        selected = cls.retrieve(user_id, question)
+    def answer(cls, user_id, question="", use_daily_context=True):
+        selected = cls.retrieve(user_id, question, use_daily_context)
         content = "\n".join(
             f"{index}. {item.position} | {item.source}#{item.source_id} | {item.content}"
             for index, item in enumerate(selected, start=1)
         )
         return {
-            "content": content,
+            "content": content or "暂无可用资料，本次未检索到相关记录。",
             "collection": "database_demo_rag",
             "mode": "no_llm_first_last_random",
             "items": [

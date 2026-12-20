@@ -24,10 +24,6 @@ App({
   globalData: {
     loginState: "idle",
     loginError: "",
-    isNetworkConnected: true,
-    userName: "李明",
-    healthScore: 82,
-    riskLevel: "中风险",
-    lastSyncText: "今日 08:30"
+    isNetworkConnected: true
   }
 })

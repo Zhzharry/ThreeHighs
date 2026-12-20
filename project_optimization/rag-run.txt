@@ -1,0 +1,5 @@
+10 ['1', '10', '6']
+food=10 median=2.503ms peak=49.9KiB {'sql': 10, 'objects': 3}
+10000 ['1', '10000', '1254']
+food=10000 median=2.643ms peak=50.7KiB {'sql': 10, 'objects': 3}
+conversations=20 median=0.705ms peak=39.2KiB {'sql': 2, 'objects': 0}

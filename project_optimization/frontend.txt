@@ -1,0 +1,17 @@
+PASS JS, JSON, WXML, WXSS pages/daily/index
+PASS JS, JSON, WXML, WXSS pages/ai/index
+PASS JS, JSON, WXML, WXSS pages/mine/index
+PASS JS, JSON, WXML, WXSS pages/consent/index
+PASS JS, JSON, WXML, WXSS pages/legal/index
+PASS JS, JSON, WXML, WXSS pages/data-rights/index
+PASS JS, JSON, WXML, WXSS ec-canvas/ec-canvas
+PASS app.wxss
+PASS leap day, Monday-first grid, calendar marks and New Year
+PASS stale record and stale trend responses ignored
+PASS read-only history and task save with refreshed IDs
+PASS failed recognition offers manual correction
+PASS mineTest
+PASS consentTest
+PASS rightsTest
+PASS aiTest
+PASS 登录、授权、待办、体征、饮食、空预测、真实上传、空识别手录确认、AI、资料、撤回、退出、管理员登录与档案脱敏

@@ -1,14 +1,11 @@
 <view class="page daily-page">
   <view class="daily-header">
     <view>
-      <text class="eyebrow-dark">今日健康记录</text>
+      <text class="eyebrow-dark">{{selectedDate === todayText ? '今日健康记录' : '历史健康记录'}}</text>
       <text class="daily-title">{{selectedDate}}</text>
-      <text class="daily-subtitle">完成度 {{completionRate}}% · {{isBackendConnected ? '已连接后端 API' : '本地演示数据'}}</text>
+      <text class="daily-subtitle">完成度 {{completionRate}}% · {{loadingRecord ? '读取中' : recordError ? '未同步' : '北京时间'}}</text>
     </view>
-    <view class="score-pill">
-      <text class="score-number">{{healthScore}}</text>
-      <text class="score-label">评分</text>
-    </view>
+    <button class="calendar-close" wx:if="{{selectedDate !== todayText}}" bindtap="backToday">回今天</button>
   </view>
 
   <view class="calendar-card">
@@ -39,8 +36,8 @@
       <view class="big-month-head">
         <text>{{monthLabel}}</text>
         <view class="month-arrow-group">
-          <text class="month-arrow">▲</text>
-          <text class="month-arrow">▼</text>
+          <text class="month-arrow" data-step="-1" bindtap="moveMonth">上月</text>
+          <text class="month-arrow" data-step="1" bindtap="moveMonth">下月</text>
         </view>
       </view>
       <view class="weekday-row">
@@ -55,7 +52,7 @@
           bindtap="selectMonthDate"
         >
           <text class="month-day-number">{{item.day}}</text>
-          <text class="month-day-lunar">{{item.lunar}}</text>
+          <text class="month-day-lunar">{{item.label}}</text>
         </view>
       </view>
     </view>
@@ -80,7 +77,11 @@
     </view>
   </view>
 
-  <block wx:if="{{activePanel === 'overview'}}">
+  <view wx:if="{{loadingRecord}}" class="card empty-record-card">正在读取记录…</view>
+  <view wx:elif="{{recordError}}" class="card empty-record-card">
+    <text>{{recordError}}</text><button class="button" bindtap="retryRecord">重新加载</button>
+  </view>
+  <block wx:elif="{{activePanel === 'overview'}}">
     <view class="section" wx:if="{{!currentRecordId}}">
       <view class="card empty-record-card">
         <text class="empty-record-title">这一天还没有健康记录</text>
@@ -88,10 +89,11 @@
         <button class="button save-button" loading="{{isCreatingRecord}}" disabled="{{!canCreateRecord || isCreatingRecord}}" bindtap="createSelectedRecord">{{canCreateRecord ? '开始补录' : '未来日期暂不可补录'}}</button>
       </view>
     </view>
+    <block wx:if="{{currentRecordId}}">
     <view class="section">
       <view class="section-head">
         <text class="section-title">核心指标</text>
-        <text class="section-note">当天录入</text>
+        <text class="section-note">{{demoMetrics ? '含示例值，未计入估算' : '当天录入'}}</text>
       </view>
       <view class="grid">
         <view class="grid-item" wx:for="{{records.vitals}}" wx:key="label">
@@ -117,13 +119,13 @@
           <view class="vital-input-row"><text>餐后血糖</text><input type="digit" value="{{vitalForm.postprandial_glucose}}" data-field="postprandial_glucose" bindinput="editVital"/><text>mmol/L</text></view>
           <view class="vital-input-row"><text>今日体重</text><input type="digit" value="{{vitalForm.weight_kg}}" data-field="weight_kg" bindinput="editVital"/><text>kg</text></view>
         </view>
-        <button class="button save-button" loading="{{isSavingVitals}}" disabled="{{isSavingVitals || !currentRecordId}}" bindtap="saveVitals">保存今日记录</button>
+        <button class="button save-button" loading="{{isSavingVitals}}" disabled="{{isSavingVitals || !currentRecordId}}" bindtap="saveVitals">保存指标</button>
       </view>
     </view>
 
     <view class="section">
       <view class="section-head">
-        <text class="section-title">今日状态</text>
+        <text class="section-title">当日状态</text>
         <text class="section-note">心情与备注</text>
       </view>
       <view class="card daily-note-card">
@@ -137,13 +139,13 @@
 
     <view class="section">
       <view class="section-head">
-        <text class="section-title">今日待办</text>
-        <text class="section-note">可编辑事项</text>
+        <text class="section-title">当日待办</text>
+        <text class="section-note">{{selectedDate === todayText ? '保存后从今天起沿用' : '历史快照 · 只读'}}</text>
       </view>
       <view class="card todo-form">
         <view class="todo-form-row" wx:for="{{records.tasks}}" wx:key="id">
           <input
-            class="todo-input"
+            class="todo-input" maxlength="100" disabled="{{selectedDate !== todayText || savingTasks}}"
             value="{{item.name}}"
             data-index="{{index}}"
             bindinput="editTaskName"
@@ -152,16 +154,19 @@
           <view class="todo-status" data-index="{{index}}" bindtap="toggleTaskDone">
             <text class="tag {{item.done ? '' : 'tag-warn'}}">{{item.done ? '已完成' : '待记录'}}</text>
           </view>
-          <button class="todo-delete" data-index="{{index}}" bindtap="deleteTaskItem">删</button>
+          <button wx:if="{{selectedDate === todayText}}" disabled="{{savingTasks}}" class="todo-delete" data-index="{{index}}" bindtap="deleteTaskItem">删</button>
         </view>
-        <button class="button button-secondary add-button" bindtap="addTaskItem">添加待办</button>
+        <block wx:if="{{selectedDate === todayText}}">
+          <button class="button button-secondary add-button" disabled="{{savingTasks}}" bindtap="addTaskItem">添加待办</button>
+          <button class="button save-button" disabled="{{savingTasks || !taskDirty}}" bindtap="saveTaskTemplate">保存待办</button>
+        </block>
       </view>
     </view>
 
     <view class="section">
       <view class="section-head">
         <text class="section-title">健康小结</text>
-        <text class="section-note">根据今日数据生成</text>
+        <text class="section-note">根据当日数据生成</text>
       </view>
       <view class="card summary-card" wx:for="{{records.summaryCards}}" wx:key="title">
         <text class="summary-title">{{item.title}}</text>
@@ -181,9 +186,10 @@
         </view>
       </view>
     </view>
+    </block>
   </block>
 
-  <block wx:if="{{activePanel === 'diet'}}">
+  <block wx:if="{{activePanel === 'diet' && !loadingRecord && !recordError}}">
     <view class="section">
       <view class="section-head">
         <text class="section-title">营养统计</text>
@@ -222,9 +228,10 @@
           <view class="meal-actions"><button class="meal-edit" data-id="{{item.id}}" bindtap="editMeal">编辑</button><button class="meal-delete" data-id="{{item.id}}" bindtap="deleteMeal">删除</button></view>
         </view>
       </view>
-      <button class="button button-secondary add-button" bindtap="toggleMealForm">{{showMealForm ? '收起表单' : '补充一餐'}}</button>
+      <button class="button button-secondary add-button" disabled="{{!currentRecordId}}" bindtap="toggleMealForm">{{showMealForm ? '收起表单' : '补充一餐'}}</button>
       <view class="card meal-form" wx:if="{{showMealForm}}">
         <picker mode="selector" range="{{mealTypeNames}}" bindchange="chooseMealType"><view class="meal-picker">餐次：{{mealForm.meal_name}}</view></picker>
+        <text class="section-note" wx:if="{{mealForm.otherFoods.length}}">编辑本餐第一种食物，其余食物保留。</text>
         <input placeholder="食物名称（必填）" value="{{mealForm.food_name}}" data-field="food_name" bindinput="editMealField"/>
         <input placeholder="分量，例如 1 碗" value="{{mealForm.amount}}" data-field="amount" bindinput="editMealField"/>
         <view class="meal-nutrients">
@@ -233,7 +240,7 @@
           <input type="digit" placeholder="脂肪 g" value="{{mealForm.fat}}" data-field="fat" bindinput="editMealField"/>
           <input type="digit" placeholder="盐 g" value="{{mealForm.salt}}" data-field="salt" bindinput="editMealField"/>
         </view>
-        <button class="button save-button" bindtap="saveMeal">{{mealForm.editingId ? '保存修改' : '保存饮食记录'}}</button>
+        <button class="button save-button" disabled="{{savingMeal}}" loading="{{savingMeal}}" bindtap="saveMeal">{{mealForm.editingId ? '保存修改' : '保存饮食记录'}}</button>
         <button class="button button-secondary cancel-meal-button" wx:if="{{mealForm.editingId}}" bindtap="cancelMealEdit">取消编辑</button>
       </view>
     </view>
@@ -279,23 +286,23 @@
 
     <view class="section">
       <view class="card predict-card">
-        <text class="section-title">预测结论</text>
-        <text class="predict-text">未来 3 天血压预计小幅下降，空腹血糖仍需重点关注。建议晚餐减少精制主食，并保持餐后散步。</text>
+        <text class="section-title">估算依据</text>
+        <text class="predict-text">{{predictionNote}}</text>
       </view>
     </view>
 
     <view class="section">
       <view class="section-head">
         <text class="section-title">未来 3 天预测</text>
-        <text class="section-note">模型输出 demo</text>
+        <text class="section-note">仅供参考</text>
       </view>
       <view class="list">
         <view class="list-row" wx:for="{{records.predictionList}}" wx:key="date">
           <view class="row">
             <text class="meal-name">{{item.date}}</text>
-            <text class="tag {{item.level === '中风险' ? 'tag-warn' : ''}}">{{item.level}}</text>
+
           </view>
-          <text class="meal-text">血压 {{item.bp}} mmHg · 空腹血糖 {{item.glucose}} mmol/L</text>
+          <text class="meal-text">血压 {{item.bp}} mmHg · 空腹 {{item.glucose}} · 餐后 {{item.post}} mmol/L</text>
         </view>
       </view>
     </view>
@@ -339,8 +346,8 @@
           </view>
         </view>
         <view class="file-footer">
-          <text class="tag {{records.selectedReport.status === '待识别' || records.selectedReport.status === '识别中' || records.selectedReport.status === '未上传' ? 'tag-warn' : ''}}">置信度 {{records.selectedReport.confidence}}</text>
-          <button class="button recognize-button" bindtap="startOcrDemo" disabled="{{records.isRecognizing}}">{{records.isRecognizing ? '识别中' : '开始识别'}}</button>
+          <text wx:if="{{records.selectedReport.confidence && records.selectedReport.confidence !== '待计算'}}">文字置信度 {{records.selectedReport.confidence}}</text>
+          <button class="button recognize-button" bindtap="startRecognition" disabled="{{records.isRecognizing || reportEditMode || (records.selectedReport.state !== 'uploaded' && records.selectedReport.state !== 'failed')}}">{{records.isRecognizing ? '识别中' : records.selectedReport.state === 'failed' ? '重试识别' : '开始识别'}}</button>
         </view>
       </view>
     </view>
@@ -368,13 +375,14 @@
         <text class="section-note">{{reportEditMode ? '人工纠错中' : '可人工核对'}}</text>
       </view>
       <view class="list">
-        <view class="list-row" wx:for="{{records.reports}}" wx:key="name">
+        <view class="list-row" wx:for="{{records.reports}}" wx:key="index">
           <block wx:if="{{!reportEditMode}}">
             <view class="row"><text class="meal-name">{{item.name}}</text><text class="tag {{item.result === '正常' ? '' : 'tag-warn'}}">{{item.result}}</text></view>
             <text class="report-value">{{item.value}} {{item.unit}}</text>
             <text class="muted">参考范围：{{item.range}}</text>
           </block>
           <view class="indicator-edit-form" wx:else>
+            <button size="mini" data-index="{{index}}" bindtap="removeIndicator">移除此项</button>
             <input value="{{item.name}}" data-index="{{index}}" data-field="name" bindinput="editReportIndicator" placeholder="指标名称" />
             <view class="indicator-value-row"><input value="{{item.value}}" data-index="{{index}}" data-field="value" bindinput="editReportIndicator" placeholder="数值" /><input value="{{item.unit}}" data-index="{{index}}" data-field="unit" bindinput="editReportIndicator" placeholder="单位" /></view>
             <input value="{{item.range}}" data-index="{{index}}" data-field="range" bindinput="editReportIndicator" placeholder="参考范围" />
@@ -382,12 +390,12 @@
           </view>
         </view>
       </view>
-      <view class="report-action-grid" wx:if="{{records.selectedReport.reportId}}">
-        <button class="button button-secondary" bindtap="toggleReportEdit">{{reportEditMode ? '取消纠错' : '人工纠错'}}</button>
-        <button class="button" wx:if="{{reportEditMode}}" loading="{{isSavingReport}}" bindtap="saveReportCorrections">保存纠错</button>
-        <button class="button" wx:else bindtap="confirmCurrentReport">确认报告</button>
-        <button class="button button-secondary" bindtap="rerecognizeCurrentReport">重新识别</button>
-        <button class="button report-delete-button" bindtap="deleteCurrentReport">删除报告</button>
+      <view class="report-action-grid" wx:if="{{records.selectedReport.reportId && !records.isRecognizing}}">
+        <button wx:if="{{records.selectedReport.state !== 'completed'}}" class="button button-secondary" disabled="{{isSavingReport}}" bindtap="toggleReportEdit">{{reportEditMode ? '取消修改' : '手动录入 / 纠错'}}</button>
+        <button wx:if="{{reportEditMode}}" class="button button-secondary" bindtap="addIndicator">新增指标</button>
+        <button class="button" wx:if="{{reportEditMode}}" loading="{{isSavingReport}}" bindtap="saveReportCorrections">保存指标</button>
+        <button class="button" wx:elif="{{records.selectedReport.state === 'review_pending'}}" bindtap="confirmCurrentReport">确认报告</button>
+        <button class="button report-delete-button" disabled="{{reportEditMode}}" bindtap="deleteCurrentReport">删除报告</button>
       </view>
     </view>
 

@@ -3,120 +3,438 @@ from __future__ import annotations
 from datetime import date, datetime
 from decimal import Decimal
 
+from flask import current_app
+from flask_restful import abort
+
 from app.extensions import db
+from app.services.report_files import ReportError, read_report
+from app.services.report_indicators import extract_indicators, validate_items
 from app.models import MedicalReport, ReportIndicator, User
 
 
-def _now(): return datetime.now().replace(microsecond=0)
-def _date(value): return value if isinstance(value,date) else datetime.strptime(str(value),"%Y-%m-%d").date()
+def _now():
+    return datetime.now().replace(microsecond=0)
+
+
+def _date(value):
+    return value if isinstance(value, date) else datetime.strptime(str(value), "%Y-%m-%d").date()
+
+
 def _datetime(value):
-    if isinstance(value,datetime): return value.replace(tzinfo=None)
+    if isinstance(value, datetime):
+        return value.replace(tzinfo=None)
     return datetime.fromisoformat(str(value)).replace(tzinfo=None) if value else None
-def _number(value): return float(value) if isinstance(value,Decimal) else value
+
+
+def _number(value):
+    return float(value) if isinstance(value, Decimal) else value
 
 
 class ReportRepository:
     @staticmethod
     def detail(row):
-        return {"id":row.id,"file_name":row.file_name,"file_type":row.file_type,"report_date":row.report_date.isoformat(),"status":row.status,"confidence":_number(row.confidence),"summary":row.summary or "","created_at":row.uploaded_at.isoformat()}
+        return {
+            "id": row.id,
+            "file_name": row.file_name,
+            "file_type": row.file_type,
+            "report_date": row.report_date.isoformat(),
+            "status": row.status,
+            "progress": row.progress,
+            "confidence": _number(row.confidence),
+            "summary": row.summary or "",
+            "created_at": row.uploaded_at.isoformat(),
+        }
 
     @staticmethod
-    def get(report_id,user_id=1): return MedicalReport.query.filter_by(id=report_id,user_id=user_id).one_or_none()
+    def get(report_id, user_id=1):
+        return MedicalReport.query.filter_by(id=report_id, user_id=user_id).one_or_none()
 
     @classmethod
-    def upload(cls,file_name,file_type,source,report_date,file_url,user_id=1):
-        row=MedicalReport(user_id=user_id,file_name=file_name,file_type=file_type,file_url=file_url,source=source or file_type,report_date=_date(report_date),status="uploaded",progress=0,uploaded_at=_now())
-        db.session.add(row);db.session.commit()
-        return {"report_id":row.id,"file_name":row.file_name,"file_type":row.file_type,"status":row.status,"progress":row.progress}
-
-    @classmethod
-    def start(cls,report_id,user_id=1):
-        row=cls.get(report_id,user_id)
-        if not row:return None
-        row.status="recognizing";row.progress=10;row.confidence=None;row.reviewed_at=None;row.summary="正在识别体检报告"
-        ReportIndicator.query.filter_by(report_id=row.id,user_id=user_id).delete();db.session.commit()
-        return {"report_id":row.id,"status":row.status,"progress":row.progress}
+    def upload(cls, file_name, file_type, source, report_date, file_url, user_id=1):
+        row = MedicalReport(
+            user_id=user_id,
+            file_name=file_name,
+            file_type=file_type,
+            file_url=file_url,
+            source=source or file_type,
+            report_date=_date(report_date),
+            status="uploaded",
+            progress=0,
+            uploaded_at=_now(),
+        )
+        db.session.add(row)
+        db.session.flush()
+        result = {
+            "report_id": row.id,
+            "file_name": row.file_name,
+            "file_type": row.file_type,
+            "status": row.status,
+            "progress": row.progress,
+        }
+        db.session.commit()
+        return result
 
     @staticmethod
-    def defaults():
-        return [{"indicator_name":"空腹血糖","indicator_code":"GLU","value":"6.8","unit":"mmol/L","reference_range":"3.9-6.1","status":"high","result_status":"high","risk_level":"medium"},{"indicator_name":"总胆固醇","indicator_code":"TC","value":"5.9","unit":"mmol/L","reference_range":"<5.2","status":"high","result_status":"high","risk_level":"medium"}]
+    def _claim(report_id, user_id, allowed, **changes):
+        # Conditional update prevents two workers from starting or confirming the same report.
+        query = MedicalReport.query.filter_by(id=report_id, user_id=user_id)
+        changed = query.filter(MedicalReport.status.in_(allowed)).update(
+            changes, synchronize_session=False
+        )
+        if not changed:
+            db.session.rollback()
+            return False if query.first() else None
+        return query.populate_existing().one()
 
     @classmethod
-    def progress(cls,report_id,user_id=1):
-        row=cls.get(report_id,user_id)
-        if not row:return None
-        if row.status in ("recognizing","extracting"):
-            row.progress=min(100,(row.progress or 0)+35)
-            if row.progress<70:row.status="recognizing";message="正在进行 OCR 识别"
-            elif row.progress<100:row.status="extracting";message="正在提取关键指标"
-            else:row.status="review_pending";row.confidence=.92;row.summary="空腹血糖、总胆固醇偏高";cls.replace_indicators(row.id,cls.defaults(),user_id,commit=False);message="识别完成，等待管理员复核"
+    def start(cls, report_id, user_id=1):
+        row = cls._claim(
+            report_id,
+            user_id,
+            ("uploaded", "failed"),
+            status="recognizing",
+            progress=10,
+            confidence=None,
+            summary="正在读取报告",
+        )
+        if not row:
+            return row
+        file_url, file_type = row.file_url, row.file_type
+        db.session.commit()
+        try:
+            text, confidence = read_report(file_url, file_type)
+            row = cls._claim(
+                report_id,
+                user_id,
+                ("recognizing",),
+                status="extracting",
+                progress=70,
+                summary="正在提取关键指标",
+            )
+            if not row:
+                return row
             db.session.commit()
-        else:message="等待开始识别" if row.status=="uploaded" else "处理完成"
-        return {"report_id":row.id,"status":row.status,"progress":row.progress,"message":message}
+            items = extract_indicators(text)
+            row = cls._claim(
+                report_id,
+                user_id,
+                ("extracting",),
+                status="review_pending",
+                progress=100,
+                confidence=confidence,
+                summary=f"已提取 {len(items)} 项，请对照原报告核对数值、单位和异常标记",
+            )
+            if not row:
+                return row
+            cls.replace_indicators(report_id, items, user_id, commit=False)
+            db.session.commit()
+        except Exception as error:
+            db.session.rollback()
+            if isinstance(error, ReportError):
+                message = str(error)
+            else:
+                current_app.logger.warning("Report recognition failed (%s)", type(error).__name__)
+                message = "本地识别失败，请重试或手动录入"
+            row = cls._claim(
+                report_id,
+                user_id,
+                ("recognizing", "extracting"),
+                status="failed",
+                progress=100,
+                summary=message,
+                confidence=None,
+            )
+            if not row:
+                return row
+            db.session.commit()
+        return cls.progress(report_id, user_id)
 
     @classmethod
-    def history(cls,page,page_size,user_id=1):
-        q=MedicalReport.query.filter_by(user_id=user_id);total=q.count();rows=q.order_by(MedicalReport.uploaded_at.desc()).offset((page-1)*page_size).limit(page_size).all()
-        return {"items":[{"id":r.id,"file_name":r.file_name,"report_date":r.report_date.isoformat(),"status":r.status,"summary":r.summary or ""} for r in rows],"page":page,"page_size":page_size,"total":total}
+    def progress(cls, report_id, user_id=1):
+        row = cls.get(report_id, user_id)
+        if not row:
+            return None
+        return {
+            "report_id": row.id,
+            "status": row.status,
+            "progress": row.progress,
+            "message": row.summary or ("等待开始识别" if row.status == "uploaded" else row.status),
+        }
+
+    @classmethod
+    def history(cls, page, page_size, user_id=1):
+        q = MedicalReport.query.filter_by(user_id=user_id)
+        total = q.count()
+        rows = (
+            q.order_by(MedicalReport.uploaded_at.desc())
+            .offset((page - 1) * page_size)
+            .limit(page_size)
+            .all()
+        )
+        return {
+            "items": [
+                {
+                    "id": r.id,
+                    "file_name": r.file_name,
+                    "report_date": r.report_date.isoformat(),
+                    "status": r.status,
+                    "summary": r.summary or "",
+                }
+                for r in rows
+            ],
+            "page": page,
+            "page_size": page_size,
+            "total": total,
+        }
 
     @staticmethod
-    def indicators(report_id,user_id=1):
-        rows=ReportIndicator.query.filter_by(report_id=report_id,user_id=user_id).order_by(ReportIndicator.id).all()
-        return [{"id":r.id,"report_id":r.report_id,"user_id":r.user_id,"indicator_name":r.indicator_name,"indicator_code":r.indicator_code,"value":r.value,"unit":r.unit,"reference_range":r.reference_range,"status":r.result_status,"result_status":r.result_status,"risk_level":r.risk_level,"created_at":r.created_at.isoformat()} for r in rows]
+    def indicators(report_id, user_id=1):
+        rows = (
+            ReportIndicator.query.filter_by(report_id=report_id, user_id=user_id)
+            .order_by(ReportIndicator.id)
+            .all()
+        )
+        return [
+            {
+                "id": r.id,
+                "report_id": r.report_id,
+                "user_id": r.user_id,
+                "indicator_name": r.indicator_name,
+                "indicator_code": r.indicator_code,
+                "value": r.value,
+                "unit": r.unit,
+                "reference_range": r.reference_range,
+                "status": r.result_status,
+                "result_status": r.result_status,
+                "risk_level": r.risk_level,
+                "created_at": r.created_at.isoformat(),
+            }
+            for r in rows
+        ]
 
     @classmethod
-    def replace_indicators(cls,report_id,items,user_id=1,commit=True):
-        ReportIndicator.query.filter_by(report_id=report_id,user_id=user_id).delete()
-        now=_now()
-        for item in items:db.session.add(ReportIndicator(report_id=report_id,user_id=user_id,indicator_name=item["indicator_name"],indicator_code=item.get("indicator_code"),value=str(item["value"]),unit=item.get("unit"),reference_range=item.get("reference_range"),result_status=item.get("result_status",item.get("status","normal")),risk_level=item.get("risk_level","low"),created_at=now))
-        if commit:db.session.commit()
+    def replace_indicators(cls, report_id, items, user_id=1, commit=True):
+        ReportIndicator.query.filter_by(report_id=report_id, user_id=user_id).delete()
+        now = _now()
+        for item in items:
+            db.session.add(
+                ReportIndicator(
+                    report_id=report_id,
+                    user_id=user_id,
+                    indicator_name=item["indicator_name"],
+                    indicator_code=item.get("indicator_code"),
+                    value=str(item["value"]),
+                    unit=item.get("unit"),
+                    reference_range=item.get("reference_range"),
+                    result_status=item.get("result_status", item.get("status", "normal")),
+                    risk_level=item.get("risk_level", "low"),
+                    created_at=now,
+                )
+            )
+        if commit:
+            db.session.commit()
 
     @classmethod
-    def update_indicators(cls,report_id,items,user_id=1):
-        row=cls.get(report_id,user_id)
-        if not row:return None
-        cls.replace_indicators(report_id,items,user_id,commit=False);row.status="review_pending";row.summary="指标已人工纠正，等待确认";db.session.commit();return cls.indicators(report_id,user_id)
+    def update_indicators(cls, report_id, items, user_id=1):
+        row = cls._claim(
+            report_id,
+            user_id,
+            ("uploaded", "review_pending", "failed", "rejected"),
+            status="review_pending",
+            progress=100,
+            confidence=None,
+            reviewed_at=None,
+            reviewed_by=None,
+            review_note=None,
+            summary="已保存人工录入的指标，等待确认",
+        )
+        if not row:
+            return row
+        cls.replace_indicators(report_id, items, user_id, commit=False)
+        db.session.commit()
+        return cls.indicators(report_id, user_id)
 
     @classmethod
-    def confirm(cls,report_id,note="",user_id=1):
-        row=cls.get(report_id,user_id)
-        if not row:return None
-        if ReportIndicator.query.filter_by(report_id=report_id,user_id=user_id).count()==0:return False
-        row.status="completed";row.review_note=note;row.reviewed_at=_now();row.summary=note or row.summary or "报告指标已确认";db.session.commit();return cls.detail(row)
+    def confirm(cls, report_id, note="", user_id=1):
+        row = cls._claim(
+            report_id,
+            user_id,
+            ("review_pending",),
+            status="completed",
+            progress=100,
+            review_note=note,
+            reviewed_at=_now(),
+            summary=note or "报告指标已确认",
+        )
+        if not row:
+            return row
+        indicators = ReportIndicator.query.filter_by(report_id=report_id, user_id=user_id)
+        if not indicators.first() or indicators.filter_by(result_status="unknown").first():
+            db.session.rollback()
+            return False
+        db.session.commit()
+        return cls.detail(row)
 
     @classmethod
-    def delete(cls,report_id,user_id=1):
-        row=cls.get(report_id,user_id)
-        if not row:return None
-        result={"file_url":row.file_url};ReportIndicator.query.filter_by(report_id=report_id,user_id=user_id).delete();db.session.delete(row);db.session.commit();return result
+    def delete(cls, report_id, user_id=1):
+        row = (
+            MedicalReport.query.filter_by(id=report_id, user_id=user_id)
+            .with_for_update()
+            .one_or_none()
+        )
+        if not row:
+            return None
+        result = {"file_url": row.file_url}
+        ReportIndicator.query.filter_by(report_id=report_id, user_id=user_id).delete()
+        db.session.delete(row)
+        db.session.commit()
+        return result
 
     @classmethod
-    def review(cls,report_id,payload):
-        row=db.session.get(MedicalReport,report_id)
-        if not row:return None
-        row.status=payload.get("status","completed");row.review_note=payload.get("review_note","");row.reviewed_at=_now()
-        if payload.get("indicators"):cls.replace_indicators(row.id,payload["indicators"],row.user_id,commit=False)
-        db.session.commit();return {"report_id":row.id,"status":row.status,"reviewed_at":row.reviewed_at.isoformat()}
+    def review(cls, report_id, payload, commit=True):
+        row = MedicalReport.query.filter_by(id=report_id).with_for_update().one_or_none()
+        if not row:
+            return None
+        if row.status != "review_pending":
+            abort(409, code=40901, message="仅能审核待复核报告", data=None)
+        if "indicators" in payload:
+            try:
+                items = validate_items(payload["indicators"])
+            except ReportError as exc:
+                abort(400, code=40001, message=str(exc), data=None)
+            cls.replace_indicators(row.id, items, row.user_id, commit=False)
+            row.confidence = None
+        if not ReportIndicator.query.filter_by(report_id=row.id, user_id=row.user_id).first():
+            abort(409, code=40901, message="尚无可审核的指标", data=None)
+        if (
+            payload.get("status") == "completed"
+            and ReportIndicator.query.filter_by(report_id=row.id, result_status="unknown").first()
+        ):
+            abort(409, code=40901, message="请先核对未判定的指标", data=None)
+        row.status = payload.get("status", "completed")
+        row.progress = 100
+        row.review_note = payload.get("review_note", "")
+        row.reviewed_at = _now()
+        row.summary = (
+            row.review_note
+            or {"completed": "报告已复核", "rejected": "请修正指标", "review_pending": "等待复核"}[
+                row.status
+            ]
+        )
+        if commit:
+            db.session.commit()
+        return {
+            "report_id": row.id,
+            "status": row.status,
+            "reviewed_at": row.reviewed_at.isoformat(),
+        }
 
     @classmethod
-    def batch_review(cls,ids,status,note=""):
-        done=[item for item in ids if cls.review(item,{"status":status,"review_note":note})]
-        return {"requested_count":len(ids),"processed_count":len(done),"processed_ids":done,"missing_ids":[x for x in ids if x not in done]}
+    def batch_review(cls, ids, status, note=""):
+        pending = {
+            r.id
+            for r in MedicalReport.query.filter(
+                MedicalReport.id.in_(ids), MedicalReport.status == "review_pending"
+            )
+            .order_by(MedicalReport.id)
+            .with_for_update()
+            .all()
+        }
+        done = [
+            item
+            for item in dict.fromkeys(ids)
+            if item in pending
+            and cls.review(item, {"status": status, "review_note": note}, commit=False)
+        ]
+        db.session.commit()
+        return {
+            "requested_count": len(ids),
+            "processed_count": len(done),
+            "processed_ids": done,
+            "missing_ids": [x for x in ids if x not in done],
+        }
 
     @staticmethod
-    def admin_list(page,page_size,status=None):
-        q=db.session.query(MedicalReport,User).join(User,User.id==MedicalReport.user_id)
-        if status:q=q.filter(MedicalReport.status==status)
-        total=q.count();rows=q.order_by(MedicalReport.uploaded_at.desc()).offset((page-1)*page_size).limit(page_size).all()
-        return {"items":[{"id":r.id,"user_name":u.username,"file_name":r.file_name,"status":r.status,"confidence":_number(r.confidence),"summary":r.summary or "","created_at":r.uploaded_at.isoformat()} for r,u in rows],"page":page,"page_size":page_size,"total":total}
+    def admin_list(page, page_size, status=None):
+        q = db.session.query(MedicalReport, User).join(User, User.id == MedicalReport.user_id)
+        if status:
+            q = q.filter(MedicalReport.status == status)
+        total = q.count()
+        rows = (
+            q.order_by(MedicalReport.uploaded_at.desc())
+            .offset((page - 1) * page_size)
+            .limit(page_size)
+            .all()
+        )
+        return {
+            "items": [
+                {
+                    "id": r.id,
+                    "user_name": u.username,
+                    "file_name": r.file_name,
+                    "status": r.status,
+                    "confidence": _number(r.confidence),
+                    "summary": r.summary or "",
+                    "created_at": r.uploaded_at.isoformat(),
+                }
+                for r, u in rows
+            ],
+            "page": page,
+            "page_size": page_size,
+            "total": total,
+        }
 
     @staticmethod
-    def pending_count():return MedicalReport.query.filter_by(status="review_pending").count()
+    def pending_count():
+        return MedicalReport.query.filter_by(status="review_pending").count()
 
 
 def bootstrap_report_data(store):
-    for s in store.reports.values():db.session.merge(MedicalReport(id=s["id"],user_id=s.get("user_id",1),file_name=s["file_name"],file_type=s["file_type"],file_url=s.get("file_url"),source=s.get("source",s["file_type"]),report_date=_date(s.get("report_date") or date.today()),status=s.get("status","uploaded"),confidence=s.get("confidence"),progress=s.get("progress",0),summary=s.get("summary",""),review_note=s.get("review_note",""),uploaded_at=_datetime(s.get("uploaded_at") or s.get("created_at")) or _now(),reviewed_at=_datetime(s.get("reviewed_at"))))
+    # Never import the built-in fictitious example as a user's medical record.
+    owners = {}
+    for s in store.reports.values():
+        if s.get("file_url") == "/storage/uploads/demo-report.pdf":
+            continue
+        owners[s["id"]] = s.get("user_id", 1)
+        db.session.merge(
+            MedicalReport(
+                id=s["id"],
+                user_id=s.get("user_id", 1),
+                file_name=s["file_name"],
+                file_type=s["file_type"],
+                file_url=s.get("file_url"),
+                source=s.get("source", s["file_type"]),
+                report_date=_date(s.get("report_date") or date.today()),
+                status=s.get("status", "uploaded"),
+                confidence=s.get("confidence"),
+                progress=s.get("progress", 0),
+                summary=s.get("summary", ""),
+                review_note=s.get("review_note", ""),
+                uploaded_at=_datetime(s.get("uploaded_at") or s.get("created_at")) or _now(),
+                reviewed_at=_datetime(s.get("reviewed_at")),
+            )
+        )
     db.session.flush()
-    for report_id,items in store.indicators_by_report_id.items():
-        for s in items:db.session.merge(ReportIndicator(id=s["id"],report_id=int(report_id),user_id=s.get("user_id",1),indicator_name=s["indicator_name"],indicator_code=s.get("indicator_code"),value=str(s["value"]),unit=s.get("unit"),reference_range=s.get("reference_range"),result_status=s.get("result_status",s.get("status","normal")),risk_level=s.get("risk_level","low"),created_at=_datetime(s.get("created_at")) or _now()))
+    for report_id, items in store.indicators_by_report_id.items():
+        owner = owners.get(int(report_id))
+        if owner is None:
+            continue
+        for s in items:
+            if s.get("user_id", owner) != owner:
+                continue
+            db.session.merge(
+                ReportIndicator(
+                    id=s["id"],
+                    report_id=int(report_id),
+                    user_id=owner,
+                    indicator_name=s["indicator_name"],
+                    indicator_code=s.get("indicator_code"),
+                    value=str(s["value"]),
+                    unit=s.get("unit"),
+                    reference_range=s.get("reference_range"),
+                    result_status=s.get("result_status", s.get("status", "normal")),
+                    risk_level=s.get("risk_level", "low"),
+                    created_at=_datetime(s.get("created_at")) or _now(),
+                )
+            )
     db.session.commit()

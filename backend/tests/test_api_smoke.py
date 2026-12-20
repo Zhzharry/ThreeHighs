@@ -1,4 +1,6 @@
 from app import create_app
+from app.services.demo_store import today_str
+from sample_files import sample_png, sample_pdf
 from datetime import date, datetime, timedelta
 from io import BytesIO
 from pathlib import Path
@@ -17,8 +19,20 @@ from app.models import (
 )
 
 
+class SmokeConfig(Config):
+    SQLALCHEMY_DATABASE_URI = "sqlite://"
+    AUTH_REQUIRED = False
+    HEALTH_CONSENT_REQUIRED = False
+    SEED_DEMO = True
+
+
+@pytest.fixture(autouse=True)
+def isolate_uploads(tmp_path, monkeypatch):
+    monkeypatch.setattr(SmokeConfig, "UPLOAD_FOLDER", str(tmp_path / "uploads"))
+
+
 def client():
-    app = create_app()
+    app = create_app(SmokeConfig)
     return app.test_client()
 
 
@@ -389,6 +403,8 @@ def test_admin_login_supports_password_hash_and_rate_limit():
             RATELIMIT_STORAGE_URI = "memory://"
 
         app = create_app(SecurityConfig)
+        with app.app_context():
+            db.create_all()
         test_client = app.test_client()
         remote = {"REMOTE_ADDR": "192.0.2.55"}
         success_response = test_client.post(
@@ -719,8 +735,8 @@ def test_remaining_repositories_restart_isolation_and_app_state_cleanup():
             assert DailyTaskTemplate.query.count() == 2
             assert DailyTask.query.count() == 9
             assert HealthAlert.query.count() == 1
-            assert MedicalReport.query.count() == 1
-            assert ReportIndicator.query.count() == 2
+            assert MedicalReport.query.count() == 0
+            assert ReportIndicator.query.count() == 0
             assert AiConversation.query.count() == 1
             assert AiMessage.query.count() == 2
             state = db.session.get(AppState, "demo-store-v1")
@@ -735,7 +751,9 @@ def test_remaining_repositories_restart_isolation_and_app_state_cleanup():
         alerts = client_one.get("/api/v1/alerts", headers=headers_one).get_json()["data"]
         alert_id = alerts[0]["id"]
         assert client_one.patch(f"/api/v1/alerts/{alert_id}/read", headers=headers_one).status_code == 200
-        report_id = client_one.get("/api/v1/reports/history", headers=headers_one).get_json()["data"]["items"][0]["id"]
+        report_id = client_one.post("/api/v1/reports/upload", headers=headers_one,
+                                    data={"file": (sample_pdf(), "restart.pdf")}).get_json()["data"]["report_id"]
+        assert client_one.post(f"/api/v1/reports/{report_id}/recognize", headers=headers_one).get_json()["data"]["status"] == "review_pending"
         conversation = client_one.post(
             "/api/v1/ai/conversations", json={"title": "Repository restart"}, headers=headers_one
         ).get_json()["data"]
@@ -777,6 +795,8 @@ def test_remaining_repositories_restart_isolation_and_app_state_cleanup():
         assert next(row for row in restarted_today["tasks"] if row["id"] == task_id)["is_done"] is False
         restarted_alerts = client_restarted.get("/api/v1/alerts", headers=headers_one).get_json()["data"]
         assert next(row for row in restarted_alerts if row["id"] == alert_id)["is_read"] is True
+        indicators = client_restarted.get(f"/api/v1/reports/{report_id}/indicators", headers=headers_one)
+        assert indicators.get_json()["data"][0]["value"] == "6.7"
         restarted_messages = client_restarted.get(
             f"/api/v1/ai/conversations/{conversation_id}/messages", headers=headers_one
         ).get_json()["data"]
@@ -807,7 +827,7 @@ def test_daily_task_template_update_keeps_api_shape():
     test_client = client()
 
     response = test_client.put("/api/v1/daily-task-templates/current", json={
-        "effective_date": "2026-08-18",
+        "effective_date": today_str(),
         "items": [
             {"task_name": "晨间血压", "sort_order": 1},
             {"task_name": "空腹血糖", "sort_order": 2},
@@ -818,7 +838,7 @@ def test_daily_task_template_update_keeps_api_shape():
 
     assert response.status_code == 200
     assert payload["code"] == 0
-    assert payload["data"]["effective_from"] == "2026-08-18"
+    assert payload["data"]["effective_from"] == today_str()
     assert len(payload["data"]["items"]) == 3
 
 
@@ -882,8 +902,11 @@ def test_report_history_contract():
 def test_report_recognition_progress_contract():
     test_client = client()
 
-    start_response = test_client.post("/api/v1/reports/601/recognize")
-    progress_response = test_client.get("/api/v1/reports/601/progress")
+    report_id = test_client.post("/api/v1/reports/upload", data={
+        "file": (sample_pdf(), "report.pdf")
+    }).get_json()["data"]["report_id"]
+    start_response = test_client.post(f"/api/v1/reports/{report_id}/recognize")
+    progress_response = test_client.get(f"/api/v1/reports/{report_id}/progress")
 
     assert start_response.status_code == 200
     assert start_response.get_json()["code"] == 0
@@ -908,7 +931,7 @@ def test_admin_users_contract():
 
 
 def test_admin_user_health_profile_edit_contract():
-    app = create_app()
+    app = create_app(SmokeConfig)
     app.config.update(PERSIST_DEMO_STATE=False)
     test_client = app.test_client()
     headers = admin_headers(test_client)
@@ -970,7 +993,7 @@ def test_admin_login_and_role_guard_contract():
 
 
 def test_admin_management_crud_and_validation_contract():
-    app = create_app()
+    app = create_app(SmokeConfig)
     with TemporaryDirectory() as upload_dir:
         app.config.update(PERSIST_DEMO_STATE=False, UPLOAD_FOLDER=upload_dir)
         test_client = app.test_client()
@@ -1018,9 +1041,10 @@ def test_admin_management_crud_and_validation_contract():
         assert test_client.delete(f"/api/v1/admin/announcements/{announcement_id}", headers=headers).status_code == 200
 
         uploaded = test_client.post("/api/v1/reports/upload", data={
-            "file": (BytesIO(b"admin review image"), "admin-review.jpg"),
+            "file": (sample_pdf(), "admin-review.pdf"),
         }, content_type="multipart/form-data")
         report_id = uploaded.get_json()["data"]["report_id"]
+        assert test_client.post(f"/api/v1/reports/{report_id}/recognize").status_code == 200
         invalid_review = test_client.patch(f"/api/v1/admin/reports/{report_id}/review", json={"status": "unknown"}, headers=headers)
         assert invalid_review.status_code == 400
         reviewed = test_client.patch(f"/api/v1/admin/reports/{report_id}/review", json={
@@ -1033,7 +1057,7 @@ def test_admin_management_crud_and_validation_contract():
 
 
 def test_admin_batch_management_contract():
-    app = create_app()
+    app = create_app(SmokeConfig)
     with TemporaryDirectory() as upload_dir:
         app.config.update(PERSIST_DEMO_STATE=False, UPLOAD_FOLDER=upload_dir)
         test_client = app.test_client()
@@ -1087,9 +1111,10 @@ def test_admin_batch_management_contract():
         report_ids = []
         for index in range(2):
             uploaded = test_client.post("/api/v1/reports/upload", data={
-                "file": (BytesIO(f"batch report {index}".encode()), f"batch-report-{index}.jpg"),
+                "file": (sample_pdf(), f"batch-report-{index}.pdf"),
             }, content_type="multipart/form-data")
             report_ids.append(uploaded.get_json()["data"]["report_id"])
+            assert test_client.post(f"/api/v1/reports/{report_ids[-1]}/recognize").status_code == 200
         invalid_review = test_client.patch(
             "/api/v1/admin/reports/batch-review",
             json={"ids": report_ids, "status": "unknown"}, headers=headers,
@@ -1153,7 +1178,7 @@ def test_login_returns_signed_token():
 
 
 def test_protected_api_requires_and_accepts_token():
-    app = create_app()
+    app = create_app(SmokeConfig)
     app.config["AUTH_REQUIRED"] = True
     test_client = app.test_client()
 
@@ -1180,7 +1205,7 @@ def test_settings_validation_and_save_contract():
 
 
 def test_profile_validation_and_avatar_upload_contract():
-    app = create_app()
+    app = create_app(SmokeConfig)
     original = dict(app.test_client().get("/api/v1/me/profile").get_json()["data"]["user"])
 
     with TemporaryDirectory() as upload_dir:
@@ -1206,7 +1231,7 @@ def test_profile_validation_and_avatar_upload_contract():
         assert invalid_avatar.status_code == 400
 
         uploaded = test_client.post("/api/v1/me/avatar", data={
-            "file": (BytesIO(b"demo image"), "avatar.png"),
+            "file": (sample_png(), "avatar.png"),
         }, content_type="multipart/form-data")
         assert uploaded.status_code == 200
         avatar_url = uploaded.get_json()["data"]["avatar_url"]
@@ -1219,7 +1244,6 @@ def test_profile_validation_and_avatar_upload_contract():
 
         test_client.put("/api/v1/me/profile", json={
             "nickname": original["nickname"],
-            "phone": original["phone"],
             "age": original["age"],
             "avatar_url": original["avatar_url"],
         })
@@ -1310,7 +1334,7 @@ def test_create_historical_daily_record_contract():
 def test_report_correction_confirmation_rerecognition_and_delete():
     test_client = client()
     uploaded = test_client.post("/api/v1/reports/upload", data={
-        "file": (BytesIO(b"fake image content"), "report-test.jpg"),
+        "file": (sample_pdf(), "report-test.pdf"),
         "report_date": date.today().isoformat(),
     }, content_type="multipart/form-data")
     assert uploaded.status_code == 200
@@ -1341,8 +1365,8 @@ def test_report_correction_confirmation_rerecognition_and_delete():
     assert confirmed.get_json()["data"]["status"] == "completed"
 
     restarted = test_client.post(f"/api/v1/reports/{report_id}/recognize")
-    assert restarted.status_code == 200
-    assert test_client.get(f"/api/v1/reports/{report_id}/indicators").get_json()["data"] == []
+    assert restarted.status_code == 409
+    assert test_client.get(f"/api/v1/reports/{report_id}/indicators").get_json()["data"][0]["value"] == "6.5"
 
     deleted = test_client.delete(f"/api/v1/reports/{report_id}")
     assert deleted.status_code == 200

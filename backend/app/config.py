@@ -17,6 +17,7 @@ class Config:
     )
     SQLALCHEMY_TRACK_MODIFICATIONS = False
     SQLALCHEMY_ENGINE_OPTIONS = {
+        "hide_parameters": True,
         "pool_pre_ping": True,
         "pool_recycle": int(os.getenv("DB_POOL_RECYCLE_SECONDS", "1800")),
     }
@@ -26,17 +27,22 @@ class Config:
     MAX_CONTENT_LENGTH = int(os.getenv("MAX_UPLOAD_BYTES", str(10 * 1024 * 1024)))
     SECRET_KEY = os.getenv("SECRET_KEY", "dev-only-change-me")
     AUTO_CREATE_TABLES = os.getenv("AUTO_CREATE_TABLES", "true").lower() == "true"
+    MIGRATION_ONLY = os.getenv("MIGRATION_ONLY") == "1"
+    SEED_DEMO = APP_ENV != "production" and os.getenv("SEED_DEMO", "true").lower() == "true"
     PERSIST_DEMO_STATE = os.getenv("PERSIST_DEMO_STATE", "true").lower() == "true"
     DOMAIN_REPOSITORIES_ENABLED = os.getenv("DOMAIN_REPOSITORIES_ENABLED", "true").lower() == "true"
-    AUTH_REQUIRED = os.getenv("AUTH_REQUIRED", "false").lower() == "true"
+    AUTH_REQUIRED = os.getenv("AUTH_REQUIRED", "true").lower() == "true"
     ADMIN_USERNAME = os.getenv("ADMIN_USERNAME", "admin")
     ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "admin123")
     ADMIN_PASSWORD_HASH = os.getenv("ADMIN_PASSWORD_HASH", "")
     TOKEN_MAX_AGE_SECONDS = int(os.getenv("TOKEN_MAX_AGE_SECONDS", str(7 * 24 * 3600)))
-    TOKEN_VERSION_REQUIRED = os.getenv(
-        "TOKEN_VERSION_REQUIRED",
-        "true" if APP_ENV == "production" else "false",
-    ).lower() == "true"
+    TOKEN_VERSION_REQUIRED = (
+        os.getenv(
+            "TOKEN_VERSION_REQUIRED",
+            "true" if APP_ENV == "production" else "false",
+        ).lower()
+        == "true"
+    )
     WECHAT_LOGIN_MODE = os.getenv("WECHAT_LOGIN_MODE", "mock").lower()
     WECHAT_APP_ID = os.getenv("WECHAT_APP_ID", "")
     WECHAT_APP_SECRET = os.getenv("WECHAT_APP_SECRET", "")
@@ -49,10 +55,13 @@ class Config:
     PRIVACY_POLICY_VERSION = os.getenv("PRIVACY_POLICY_VERSION", "2026-08-23")
     USER_AGREEMENT_VERSION = os.getenv("USER_AGREEMENT_VERSION", "2026-08-23")
     HEALTH_DATA_CONSENT_VERSION = os.getenv("HEALTH_DATA_CONSENT_VERSION", "2026-08-23")
-    HEALTH_CONSENT_REQUIRED = os.getenv(
-        "HEALTH_CONSENT_REQUIRED",
-        "true" if APP_ENV == "production" else "false",
-    ).lower() == "true"
+    HEALTH_CONSENT_REQUIRED = (
+        os.getenv(
+            "HEALTH_CONSENT_REQUIRED",
+            "true" if APP_ENV == "production" else "false",
+        ).lower()
+        == "true"
+    )
     TRUST_PROXY_COUNT = int(os.getenv("TRUST_PROXY_COUNT", "0"))
     CORS_ORIGINS = _csv_env(
         "CORS_ORIGINS",
@@ -97,5 +106,25 @@ def validate_production_config(config):
     if not config.get("HEALTH_CONSENT_REQUIRED"):
         errors.append("HEALTH_CONSENT_REQUIRED 必须为 true")
 
+    if config.get("SEED_DEMO") or not config.get("DOMAIN_REPOSITORIES_ENABLED"):
+        errors.append("生产环境需关闭演示初始化并启用领域数据库")
+    for name in (
+        "SECRET_KEY",
+        "ADMIN_PASSWORD_HASH",
+        "WECHAT_APP_ID",
+        "WECHAT_APP_SECRET",
+        "SQLALCHEMY_DATABASE_URI",
+    ):
+        if any(
+            part in str(config.get(name, ""))
+            for part in (
+                "please-change",
+                "generate-with-",
+                "wx-your-",
+                "replace-with-",
+                ":app-password@",
+            )
+        ):
+            errors.append(f"{name} 仍为示例值")
     if errors:
         raise RuntimeError("生产环境配置检查失败：" + "；".join(errors))

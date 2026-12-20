@@ -24,5 +24,4 @@ def json_body():
 def pagination_args(default_page_size=20):
     page = request.args.get("page", 1, type=int)
     page_size = request.args.get("page_size", default_page_size, type=int)
-    return max(page, 1), max(min(page_size, 100), 1)
-
+    return min(max(page, 1), 10000000), max(min(page_size, 100), 1)

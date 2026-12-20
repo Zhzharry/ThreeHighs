@@ -46,7 +46,10 @@ def _serialize(row, excluded=()):
 
 
 def _rows(model, user_id, excluded=()):
-    return [_serialize(row, excluded) for row in model.query.filter_by(user_id=user_id).order_by(model.id).all()]
+    return [
+        _serialize(row, excluded)
+        for row in model.query.filter_by(user_id=user_id).order_by(model.id).all()
+    ]
 
 
 def export_user_data(user_id):
@@ -54,13 +57,16 @@ def export_user_data(user_id):
     if user is None:
         return None
 
-    templates = DailyTaskTemplate.query.filter_by(user_id=user_id).order_by(DailyTaskTemplate.id).all()
+    templates = (
+        DailyTaskTemplate.query.filter_by(user_id=user_id).order_by(DailyTaskTemplate.id).all()
+    )
     template_ids = [row.id for row in templates]
     template_items = (
         DailyTaskTemplateItem.query.filter(DailyTaskTemplateItem.template_id.in_(template_ids))
         .order_by(DailyTaskTemplateItem.id)
         .all()
-        if template_ids else []
+        if template_ids
+        else []
     )
 
     categories = {
