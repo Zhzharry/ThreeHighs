@@ -46,6 +46,7 @@ def api_client(tmp_path):
     app = create_app(IntegrationConfig)
     app.config.update(TESTING=True)
     from flask import request
+
     seen = set()
 
     @app.after_request
@@ -55,32 +56,47 @@ def api_client(tmp_path):
         return response
 
     yield app.test_client()
-    expected = {(method, rule.rule) for rule in app.url_map.iter_rules()
-                if rule.rule.startswith("/api/v1/") for method in rule.methods - {"OPTIONS", "HEAD"}}
+    expected = {
+        (method, rule.rule)
+        for rule in app.url_map.iter_rules()
+        if rule.rule.startswith("/api/v1/")
+        for method in rule.methods - {"OPTIONS", "HEAD"}
+    }
     assert seen == expected, f"Uncovered: {sorted(expected - seen)}"
     print(f"API coverage: {len(seen)} / {len(expected)} method-path pairs")
 
 
 @pytest.fixture()
 def user_headers(api_client):
-    data = ok(api_client.post("/api/v1/auth/wechat-login", json={
-        "code": "integration-code",
-        "nickname": "集成测试用户",
-    }))
+    data = ok(
+        api_client.post(
+            "/api/v1/auth/wechat-login",
+            json={
+                "code": "integration-code",
+                "nickname": "集成测试用户",
+            },
+        )
+    )
     return {"Authorization": f"Bearer {data['token']}"}
 
 
 @pytest.fixture()
 def admin_headers(api_client):
-    data = ok(api_client.post("/api/v1/auth/admin-login", json={
-        "username": "admin",
-        "password": "admin123",
-    }))
+    data = ok(
+        api_client.post(
+            "/api/v1/auth/admin-login",
+            json={
+                "username": "admin",
+                "password": "admin123",
+            },
+        )
+    )
     return {"Authorization": f"Bearer {data['token']}"}
 
 
 def test_every_registered_api_endpoint_and_demo_rag(api_client, user_headers, admin_headers):
     from app.services.demo_store import today_str
+
     today = today_str()
     new_record_date = (date.fromisoformat(today) - timedelta(days=2)).isoformat()
 
@@ -93,50 +109,195 @@ def test_every_registered_api_endpoint_and_demo_rag(api_client, user_headers, ad
     alert_id = today_payload["alerts"][0]["id"]
 
     ok(api_client.get(f"/api/v1/daily-records?date={today}", headers=user_headers))
-    ok(api_client.post("/api/v1/daily-records", json={"date": new_record_date}, headers=user_headers), 201)
+    ok(
+        api_client.post(
+            "/api/v1/daily-records", json={"date": new_record_date}, headers=user_headers
+        ),
+        201,
+    )
     ok(api_client.get(f"/api/v1/daily-records/calendar?month={today[:7]}", headers=user_headers))
-    ok(api_client.patch(f"/api/v1/daily-records/{record_id}", json={
-        "note": "接口联调备注",
-        "mood": "平稳",
-    }, headers=user_headers))
-    ok(api_client.patch(f"/api/v1/daily-records/{record_id}/vitals", json={
-        "systolic_pressure": 139,
-        "diastolic_pressure": 86,
-        "fasting_glucose": 6.9,
-        "postprandial_glucose": 8.5,
-        "weight_kg": 73.8,
-    }, headers=user_headers))
+    ok(
+        api_client.patch(
+            f"/api/v1/daily-records/{record_id}",
+            json={
+                "note": "接口联调备注",
+                "mood": "平稳",
+            },
+            headers=user_headers,
+        )
+    )
+    ok(
+        api_client.patch(
+            f"/api/v1/daily-records/{record_id}/vitals",
+            json={
+                "systolic_pressure": 139,
+                "diastolic_pressure": 86,
+                "fasting_glucose": 6.9,
+                "postprandial_glucose": 8.5,
+                "weight_kg": 73.8,
+            },
+            headers=user_headers,
+        )
+    )
     ok(api_client.get(f"/api/v1/daily-records/{record_id}/tasks", headers=user_headers))
-    ok(api_client.patch(f"/api/v1/daily-tasks/{task_id}", json={"is_done": False}, headers=user_headers))
-    ok(api_client.post(f"/api/v1/daily-records/{record_id}/tasks/generate", json={"date": today}, headers=user_headers))
+    ok(
+        api_client.patch(
+            f"/api/v1/daily-tasks/{task_id}", json={"is_done": False}, headers=user_headers
+        )
+    )
+    ok(
+        api_client.post(
+            f"/api/v1/daily-records/{record_id}/tasks/generate",
+            json={"date": today},
+            headers=user_headers,
+        )
+    )
     ok(api_client.get(f"/api/v1/daily-task-templates/current?date={today}", headers=user_headers))
-    ok(api_client.put("/api/v1/daily-task-templates/current", json={
-        "effective_date": today,
-        "items": [
-            {"task_name": "晨间血压", "sort_order": 1},
-            {"task_name": "空腹血糖", "sort_order": 2},
-            {"task_name": "晚间复测", "sort_order": 3},
-        ],
-    }, headers=user_headers))
+    ok(
+        api_client.put(
+            "/api/v1/daily-task-templates/current",
+            json={
+                "effective_date": today,
+                "items": [
+                    {"task_name": "晨间血压", "sort_order": 1},
+                    {"task_name": "空腹血糖", "sort_order": 2},
+                    {"task_name": "晚间复测", "sort_order": 3},
+                ],
+            },
+            headers=user_headers,
+        )
+    )
 
     meals = ok(api_client.get(f"/api/v1/daily-records/{record_id}/meals", headers=user_headers))
     assert "summary" in meals
-    new_meal = ok(api_client.post(f"/api/v1/daily-records/{record_id}/meals", json={
-        "meal_type": "dinner",
-        "meal_name": "晚餐",
-        "foods": [
-            {"name": "糙米饭", "amount": "半碗", "calories": 120, "sugar": 1.1, "fat": 0.8, "salt": 0.1}
-        ],
-    }, headers=user_headers))
+    new_meal = ok(
+        api_client.post(
+            f"/api/v1/daily-records/{record_id}/meals",
+            json={
+                "meal_type": "dinner",
+                "meal_name": "晚餐",
+                "foods": [
+                    {
+                        "name": "糙米饭",
+                        "amount": "半碗",
+                        "calories": 120,
+                        "sugar": 1.1,
+                        "fat": 0.8,
+                        "salt": 0.1,
+                    }
+                ],
+            },
+            headers=user_headers,
+        )
+    )
     meal_id = new_meal["id"]
-    ok(api_client.put(f"/api/v1/meals/{meal_id}", json={
-        "meal_type": "dinner",
-        "meal_name": "晚餐",
-        "foods": [
-            {"name": "清炒西兰花", "amount": "1份", "calories": 90, "sugar": 2.6, "fat": 4.5, "salt": 0.7}
-        ],
-    }, headers=user_headers))
+    ok(
+        api_client.put(
+            f"/api/v1/meals/{meal_id}",
+            json={
+                "meal_type": "dinner",
+                "meal_name": "晚餐",
+                "foods": [
+                    {
+                        "name": "清炒西兰花",
+                        "amount": "1份",
+                        "calories": 90,
+                        "sugar": 2.6,
+                        "fat": 4.5,
+                        "salt": 0.7,
+                    }
+                ],
+            },
+            headers=user_headers,
+        )
+    )
     ok(api_client.delete(f"/api/v1/meals/{meal_id}", headers=user_headers))
+
+    exercise = {
+        "name": "高位下拉",
+        "mode": "per_side",
+        "equipment": "双侧独立器械",
+        "sets": [{"weight_kg": 40, "reps": 8, "rest_seconds": 90, "rpe": 8} for _ in range(4)],
+    }
+    fit = "/api/v1/fitness"
+    body = {"date": today, "height_cm": 180, "weight_kg": 80, "waist_cm": 86, "body_fat_pct": 20}
+    ok(api_client.put(fit + "/measurements", json=body, headers=user_headers))
+    ok(
+        api_client.put(
+            fit + "/goal",
+            json={
+                "start_kg": 85,
+                "target_kg": 70,
+                "target_date": (date.fromisoformat(today) + timedelta(days=90)).isoformat(),
+            },
+            headers=user_headers,
+        )
+    )
+    plan = {"items": [{"weekday": 2, "name": "背部", "exercises": [exercise]}]}
+    ok(api_client.put(fit + "/plans", json=plan, headers=user_headers))
+    assert ok(api_client.get(fit + "/plans", headers=user_headers))["items"][0]["name"] == "背部"
+    workout = {
+        "date": today,
+        "name": "练背",
+        "weight_kg": 80,
+        "intensity": "general",
+        "duration_min": 60,
+        "exercises": [exercise],
+    }
+    created = ok(api_client.post(fit + "/workouts", json=workout, headers=user_headers), 201)
+    assert (
+        created["volume_kg"] == 2560
+        and created["active_kcal"] == 200
+        and created["gross_kcal"] == 280
+    )
+    ref = fit + "/workouts/" + str(created["id"])
+    workout["exercises"][0]["sets"][-1]["reps"] = 6
+    assert ok(api_client.put(ref, json=workout, headers=user_headers))["volume_kg"] == 2400
+    assert (
+        ok(api_client.get(fit + "/workouts?exercise=高位下拉", headers=user_headers))["total"] == 1
+    )
+    ok(
+        api_client.put(
+            fit + "/energy",
+            json={"date": today, "baseline_kcal": 2050, "complete": False},
+            headers=user_headers,
+        )
+    )
+    overview = ok(api_client.get(fit + "/overview", headers=user_headers))
+    assert overview["energy"]["active_kcal"] == 200 and overview["energy"]["deficit_kcal"] is None
+    assert overview["goal"]["progress_pct"] == 33.3
+    assert overview["measurements"][-1]["weight_kg"] == 80
+    mon = "/api/v1/monitoring"
+    values = {
+        "date": today,
+        "time": "07:40",
+        "context": "lab",
+        "tc": 4.72,
+        "tg": 1.11,
+        "ldl": 2.56,
+        "hdl": 1.14,
+    }
+    reading = ok(api_client.post(mon, json=values, headers=user_headers), 201)
+    item = mon + "/" + str(reading["id"])
+    ok(api_client.put(item, json=dict(values, tg=1.15), headers=user_headers))
+    result = ok(api_client.get(mon + "?days=1&context=lab", headers=user_headers))
+    assert any(x["id"] == reading["id"] and x["tg"] == 1.15 for x in result["entries"])
+    exported = ok(api_client.get("/api/v1/me/data-export", headers=user_headers))
+    assert all(
+        exported["counts"][k]
+        for k in (
+            "workouts",
+            "body_measurements",
+            "weight_goals",
+            "energy_logs",
+            "health_readings",
+            "workout_plans",
+        )
+    )
+    ok(api_client.delete(item, headers=user_headers))
+    ok(api_client.delete(ref, headers=user_headers))
+    ok(api_client.delete(fit + "/measurements/" + today, headers=user_headers))
+    ok(api_client.delete(fit + "/goal", headers=user_headers))
 
     ok(api_client.get("/api/v1/trends/vitals?range=7d", headers=user_headers))
     prediction = ok(api_client.get("/api/v1/predictions/vitals?days=7", headers=user_headers))
@@ -144,11 +305,18 @@ def test_every_registered_api_endpoint_and_demo_rag(api_client, user_headers, ad
     ok(api_client.get(f"/api/v1/alerts?date={today}", headers=user_headers))
     ok(api_client.patch(f"/api/v1/alerts/{alert_id}/read", headers=user_headers))
 
-    report_upload = ok(api_client.post("/api/v1/reports/upload", data={
-        "source": "pdf",
-        "report_date": today,
-        "file": (sample_pdf(), "integration-report.pdf"),
-    }, headers=user_headers, content_type="multipart/form-data"))
+    report_upload = ok(
+        api_client.post(
+            "/api/v1/reports/upload",
+            data={
+                "source": "pdf",
+                "report_date": today,
+                "file": (sample_pdf(), "integration-report.pdf"),
+            },
+            headers=user_headers,
+            content_type="multipart/form-data",
+        )
+    )
     report_id = report_upload["report_id"]
     ok(api_client.post(f"/api/v1/reports/{report_id}/recognize", headers=user_headers))
     progress = {}
@@ -159,171 +327,314 @@ def test_every_registered_api_endpoint_and_demo_rag(api_client, user_headers, ad
     ok(api_client.get(f"/api/v1/reports/{report_id}", headers=user_headers))
     indicators = ok(api_client.get(f"/api/v1/reports/{report_id}/indicators", headers=user_headers))
     assert indicators
-    ok(api_client.put(f"/api/v1/reports/{report_id}/indicators", json={
-        "items": [{
-            "indicator_name": "空腹血糖",
-            "indicator_code": "GLU",
-            "value": "6.9",
-            "unit": "mmol/L",
-            "reference_range": "3.9-6.1",
-            "status": "high",
-            "risk_level": "medium",
-        }]
-    }, headers=user_headers))
-    ok(api_client.patch(f"/api/v1/reports/{report_id}", json={
-        "action": "confirm",
-        "review_note": "测试确认",
-    }, headers=user_headers))
+    ok(
+        api_client.put(
+            f"/api/v1/reports/{report_id}/indicators",
+            json={
+                "items": [
+                    {
+                        "indicator_name": "空腹血糖",
+                        "indicator_code": "GLU",
+                        "value": "6.9",
+                        "unit": "mmol/L",
+                        "reference_range": "3.9-6.1",
+                        "status": "high",
+                        "risk_level": "medium",
+                    }
+                ]
+            },
+            headers=user_headers,
+        )
+    )
+    ok(
+        api_client.patch(
+            f"/api/v1/reports/{report_id}",
+            json={
+                "action": "confirm",
+                "review_note": "测试确认",
+            },
+            headers=user_headers,
+        )
+    )
 
     quick_questions = ok(api_client.get("/api/v1/ai/quick-questions", headers=user_headers))
     assert quick_questions
     ok(api_client.get(f"/api/v1/ai/context/today?date={today}", headers=user_headers))
-    conversation = ok(api_client.post("/api/v1/ai/conversations", json={
-        "title": "RAG联调",
-        "source": "daily_record",
-        "related_date": today,
-    }, headers=user_headers))
+    conversation = ok(
+        api_client.post(
+            "/api/v1/ai/conversations",
+            json={
+                "title": "RAG联调",
+                "source": "daily_record",
+                "related_date": today,
+            },
+            headers=user_headers,
+        )
+    )
     conversation_id = conversation["conversation_id"]
-    ai_reply = ok(api_client.post(f"/api/v1/ai/conversations/{conversation_id}/messages", json={
-        "content": "请读取数据库里的RAG内容",
-        "use_daily_context": True,
-        "related_date": today,
-    }, headers=user_headers))
+    ai_reply = ok(
+        api_client.post(
+            f"/api/v1/ai/conversations/{conversation_id}/messages",
+            json={
+                "content": "请读取数据库里的RAG内容",
+                "use_daily_context": True,
+                "related_date": today,
+            },
+            headers=user_headers,
+        )
+    )
     retrieval = ai_reply["retrieval"]
     assert retrieval["mode"] == "no_llm_first_last_random"
     assert retrieval["hit_count"] == 3
     assert [item["position"] for item in retrieval["items"]] == ["first", "last", "random"]
     assert ai_reply["assistant_message"]["content"].count("\n") == 2
     ok(api_client.get("/api/v1/ai/conversations?page=1&page_size=20", headers=user_headers))
-    messages = ok(api_client.get(f"/api/v1/ai/conversations/{conversation_id}/messages", headers=user_headers))
+    messages = ok(
+        api_client.get(f"/api/v1/ai/conversations/{conversation_id}/messages", headers=user_headers)
+    )
     assert len(messages) == 2
     ok(api_client.delete(f"/api/v1/ai/conversations/{conversation_id}", headers=user_headers))
 
     profile = ok(api_client.get("/api/v1/me/profile", headers=user_headers))
     assert "user" in profile and "health_profile" in profile
-    ok(api_client.put("/api/v1/me/profile", json={
-        "nickname": "集成测试用户",
-        "age": 57,
-        "phone": "13812340926",
-        "avatar_url": "",
-    }, headers=user_headers))
-    avatar = ok(api_client.post("/api/v1/me/avatar", data={
-        "file": (sample_png(), "avatar.png"),
-    }, headers=user_headers, content_type="multipart/form-data"))
+    ok(
+        api_client.put(
+            "/api/v1/me/profile",
+            json={
+                "nickname": "集成测试用户",
+                "age": 57,
+                "phone": "13812340926",
+                "avatar_url": "",
+            },
+            headers=user_headers,
+        )
+    )
+    avatar = ok(
+        api_client.post(
+            "/api/v1/me/avatar",
+            data={
+                "file": (sample_png(), "avatar.png"),
+            },
+            headers=user_headers,
+            content_type="multipart/form-data",
+        )
+    )
     avatar_filename = avatar["avatar_url"].rsplit("/", 1)[-1]
     assert api_client.get(f"/api/v1/me/avatar/files/{avatar_filename}").status_code == 200
     ok(api_client.delete("/api/v1/me/avatar", headers=user_headers))
-    ok(api_client.put("/api/v1/me/health-profile", json={
-        "gender": "男",
-        "age": 57,
-        "height_cm": 172,
-        "weight_kg": 73.5,
-        "medical_history": "轻度脂肪肝",
-        "chronic_types": ["hypertension", "diabetes"],
-        "medication": "二甲双胍、氨氯地平",
-    }, headers=user_headers))
+    ok(
+        api_client.put(
+            "/api/v1/me/health-profile",
+            json={
+                "gender": "男",
+                "age": 57,
+                "height_cm": 172,
+                "weight_kg": 73.5,
+                "medical_history": "轻度脂肪肝",
+                "chronic_types": ["hypertension", "diabetes"],
+                "medication": "二甲双胍、氨氯地平",
+            },
+            headers=user_headers,
+        )
+    )
     ok(api_client.get("/api/v1/me/settings", headers=user_headers))
-    ok(api_client.put("/api/v1/me/settings", json={
-        "alert_push_enabled": True,
-        "daily_record_reminder_enabled": True,
-        "daily_record_reminder_time": "20:30",
-    }, headers=user_headers))
+    ok(
+        api_client.put(
+            "/api/v1/me/settings",
+            json={
+                "alert_push_enabled": True,
+                "daily_record_reminder_enabled": True,
+                "daily_record_reminder_time": "20:30",
+            },
+            headers=user_headers,
+        )
+    )
     ok(api_client.get("/api/v1/me/consents", headers=user_headers))
-    ok(api_client.put("/api/v1/me/consents", json={
-        "privacy_policy_accepted": True,
-        "user_agreement_accepted": True,
-        "health_data_consent": True,
-    }, headers=user_headers))
-    ok(api_client.post("/api/v1/me/consents/withdraw", json={"confirmation": "撤回授权"}, headers=user_headers))
+    ok(
+        api_client.put(
+            "/api/v1/me/consents",
+            json={
+                "privacy_policy_accepted": True,
+                "user_agreement_accepted": True,
+                "health_data_consent": True,
+            },
+            headers=user_headers,
+        )
+    )
+    ok(
+        api_client.post(
+            "/api/v1/me/consents/withdraw", json={"confirmation": "撤回授权"}, headers=user_headers
+        )
+    )
     export = ok(api_client.get("/api/v1/me/data-export", headers=user_headers))
     assert export["counts"]["account"] == 1
-    ok(api_client.put("/api/v1/me/consents", json={
-        "privacy_policy_accepted": True,
-        "user_agreement_accepted": True,
-        "health_data_consent": True,
-    }, headers=user_headers))
+    ok(
+        api_client.put(
+            "/api/v1/me/consents",
+            json={
+                "privacy_policy_accepted": True,
+                "user_agreement_accepted": True,
+                "health_data_consent": True,
+            },
+            headers=user_headers,
+        )
+    )
 
     ok(api_client.get("/api/v1/admin/dashboard", headers=admin_headers))
     ok(api_client.get("/api/v1/admin/users?page=1&page_size=20", headers=admin_headers))
     ok(api_client.get("/api/v1/admin/users/1", headers=admin_headers))
-    ok(api_client.put("/api/v1/admin/users/1", json={
-        "nickname": "集成测试用户",
-        "phone": "13812340926",
-        "gender": "男",
-        "age": 57,
-        "height_cm": 172,
-        "weight_kg": 73.5,
-        "chronic_types": ["hypertension", "diabetes"],
-        "medical_history": "轻度脂肪肝",
-        "medication": "二甲双胍、氨氯地平",
-    }, headers=admin_headers))
+    ok(
+        api_client.put(
+            "/api/v1/admin/users/1",
+            json={
+                "nickname": "集成测试用户",
+                "phone": "13812340926",
+                "gender": "男",
+                "age": 57,
+                "height_cm": 172,
+                "weight_kg": 73.5,
+                "chronic_types": ["hypertension", "diabetes"],
+                "medical_history": "轻度脂肪肝",
+                "medication": "二甲双胍、氨氯地平",
+            },
+            headers=admin_headers,
+        )
+    )
     ok(api_client.get("/api/v1/admin/reports?status=completed", headers=admin_headers))
-    reviewed_id = ok(api_client.post("/api/v1/reports/upload", data={
-        "file": (sample_pdf(), "independent.pdf")
-    }, headers=user_headers))["report_id"]
+    reviewed_id = ok(
+        api_client.post(
+            "/api/v1/reports/upload",
+            data={"file": (sample_pdf(), "independent.pdf")},
+            headers=user_headers,
+        )
+    )["report_id"]
     ok(api_client.post(f"/api/v1/reports/{reviewed_id}/recognize", headers=user_headers))
-    ok(api_client.patch(f"/api/v1/admin/reports/{reviewed_id}/review", json={
-        "status": "review_pending",
-        "review_note": "管理员复核测试",
-    }, headers=admin_headers))
-    ok(api_client.patch("/api/v1/admin/reports/batch-review", json={
-        "ids": [reviewed_id],
-        "status": "completed",
-        "review_note": "批量复核测试",
-    }, headers=admin_headers))
+    ok(
+        api_client.patch(
+            f"/api/v1/admin/reports/{reviewed_id}/review",
+            json={
+                "status": "review_pending",
+                "review_note": "管理员复核测试",
+            },
+            headers=admin_headers,
+        )
+    )
+    ok(
+        api_client.patch(
+            "/api/v1/admin/reports/batch-review",
+            json={
+                "ids": [reviewed_id],
+                "status": "completed",
+                "review_note": "批量复核测试",
+            },
+            headers=admin_headers,
+        )
+    )
 
     ok(api_client.get("/api/v1/admin/foods?page=1&page_size=20", headers=admin_headers))
-    food_one = ok(api_client.post("/api/v1/admin/foods", json={
-        "name": "接口测试食物A",
-        "category": "测试",
-        "unit": "100g",
-        "calories": 88,
-        "sugar": 1,
-        "fat": 2,
-        "salt": 0.1,
-    }, headers=admin_headers))
-    food_two = ok(api_client.post("/api/v1/admin/foods", json={
-        "name": "接口测试食物B",
-        "category": "测试",
-        "unit": "100g",
-        "calories": 99,
-        "sugar": 2,
-        "fat": 3,
-        "salt": 0.2,
-    }, headers=admin_headers))
-    ok(api_client.put(f"/api/v1/admin/foods/{food_one['id']}", json={
-        "name": "接口测试食物A-更新",
-        "category": "测试",
-        "unit": "100g",
-        "calories": 90,
-        "sugar": 1,
-        "fat": 2,
-        "salt": 0.1,
-    }, headers=admin_headers))
-    ok(api_client.post("/api/v1/admin/foods/batch-delete", json={"ids": [food_two["id"]]}, headers=admin_headers))
+    food_one = ok(
+        api_client.post(
+            "/api/v1/admin/foods",
+            json={
+                "name": "接口测试食物A",
+                "category": "测试",
+                "unit": "100g",
+                "calories": 88,
+                "sugar": 1,
+                "fat": 2,
+                "salt": 0.1,
+            },
+            headers=admin_headers,
+        )
+    )
+    food_two = ok(
+        api_client.post(
+            "/api/v1/admin/foods",
+            json={
+                "name": "接口测试食物B",
+                "category": "测试",
+                "unit": "100g",
+                "calories": 99,
+                "sugar": 2,
+                "fat": 3,
+                "salt": 0.2,
+            },
+            headers=admin_headers,
+        )
+    )
+    ok(
+        api_client.put(
+            f"/api/v1/admin/foods/{food_one['id']}",
+            json={
+                "name": "接口测试食物A-更新",
+                "category": "测试",
+                "unit": "100g",
+                "calories": 90,
+                "sugar": 1,
+                "fat": 2,
+                "salt": 0.1,
+            },
+            headers=admin_headers,
+        )
+    )
+    ok(
+        api_client.post(
+            "/api/v1/admin/foods/batch-delete",
+            json={"ids": [food_two["id"]]},
+            headers=admin_headers,
+        )
+    )
     ok(api_client.delete(f"/api/v1/admin/foods/{food_one['id']}", headers=admin_headers))
 
     ok(api_client.get("/api/v1/admin/announcements?page=1&page_size=20", headers=admin_headers))
-    announcement_one = ok(api_client.post("/api/v1/admin/announcements", json={
-        "title": "接口测试公告A",
-        "content": "公告内容",
-        "is_published": False,
-    }, headers=admin_headers))
-    announcement_two = ok(api_client.post("/api/v1/admin/announcements", json={
-        "title": "接口测试公告B",
-        "content": "公告内容",
-        "is_published": False,
-    }, headers=admin_headers))
-    ok(api_client.put(f"/api/v1/admin/announcements/{announcement_one['id']}", json={
-        "title": "接口测试公告A-更新",
-        "content": "公告内容更新",
-        "is_published": True,
-    }, headers=admin_headers))
-    ok(api_client.patch("/api/v1/admin/announcements/batch-publish", json={
-        "ids": [announcement_two["id"]],
-        "is_published": True,
-    }, headers=admin_headers))
-    ok(api_client.delete(f"/api/v1/admin/announcements/{announcement_one['id']}", headers=admin_headers))
+    announcement_one = ok(
+        api_client.post(
+            "/api/v1/admin/announcements",
+            json={
+                "title": "接口测试公告A",
+                "content": "公告内容",
+                "is_published": False,
+            },
+            headers=admin_headers,
+        )
+    )
+    announcement_two = ok(
+        api_client.post(
+            "/api/v1/admin/announcements",
+            json={
+                "title": "接口测试公告B",
+                "content": "公告内容",
+                "is_published": False,
+            },
+            headers=admin_headers,
+        )
+    )
+    ok(
+        api_client.put(
+            f"/api/v1/admin/announcements/{announcement_one['id']}",
+            json={
+                "title": "接口测试公告A-更新",
+                "content": "公告内容更新",
+                "is_published": True,
+            },
+            headers=admin_headers,
+        )
+    )
+    ok(
+        api_client.patch(
+            "/api/v1/admin/announcements/batch-publish",
+            json={
+                "ids": [announcement_two["id"]],
+                "is_published": True,
+            },
+            headers=admin_headers,
+        )
+    )
+    ok(
+        api_client.delete(
+            f"/api/v1/admin/announcements/{announcement_one['id']}", headers=admin_headers
+        )
+    )
 
     ok(api_client.delete(f"/api/v1/reports/{report_id}", headers=user_headers))
     ok(api_client.post("/api/v1/auth/logout", headers=user_headers))

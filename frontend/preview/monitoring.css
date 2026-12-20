@@ -1,0 +1,29 @@
+nav button {white-space:nowrap}
+.mon-entry, #mon-filter {padding:16px 20px; margin:12px 0 18px; background:#e0f1e7; border-radius:16px}
+.mon-entry {justify-content:space-between; font-weight:600}
+.mon-entry button {background:white}
+.mon-panel .grid {align-items:start}
+#mon-filter {display:grid;grid-template-columns:1.2fr .8fr 1fr 1.5fr auto;align-items:end;gap:12px}
+#mon-filter label {margin:0}
+.mon-head,.mon-caption,.mon-values {display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:space-between}
+.mon-values {justify-content:flex-start;gap:5px 20px;margin:10px 0;font-variant-numeric:tabular-nums}
+.mon-value {font-size:32px;line-height:1.4;font-weight:700;color:#116956}
+.mon-head small {font-size:13px}
+.mon-head strong {font-size:22px;display:block}
+.mon-chart {display:block;width:100%;margin:14px auto 4px;max-height:170px}
+.mon-row {border-top:1px solid var(--line);padding:15px 0}
+.mon-flag {display:inline-block;padding:4px 10px;color:#87500f;background:#fff1db;border-radius:9px;font-size:13px;margin:2px 4px 10px 0}
+.mon-panel section, .mon-panel label, .mon-panel .grid > div {min-width:0}
+.mon-panel h3 {font-size:15px;margin-bottom:8px}
+.mon-panel .row {flex-wrap:wrap}
+@media(max-width:760px){
+  nav {display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+  #mon-filter {grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);padding:14px}
+  #mon-filter button {grid-column:1/-1}
+  .mon-entry {font-size:13px;flex-wrap:wrap}
+  .mon-entry button {flex-shrink:0}
+  .mon-panel .grid {grid-template-columns:minmax(0,1fr)}
+  .mon-panel section {padding:17px}
+  .mon-panel .fields {gap:0 12px}
+  .mon-panel input,.mon-panel select {font-size:14px;max-width:100%}
+}

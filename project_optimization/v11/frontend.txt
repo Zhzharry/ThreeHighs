@@ -1,0 +1,66 @@
+PASS 两端动作库一致 46
+PASS JS, JSON, WXML, WXSS pages/daily/index
+PASS JS, JSON, WXML, WXSS pages/fitness/index
+PASS JS, JSON, WXML, WXSS pages/monitoring/index
+PASS JS, JSON, WXML, WXSS pages/ai/index
+PASS JS, JSON, WXML, WXSS pages/mine/index
+PASS JS, JSON, WXML, WXSS pages/consent/index
+PASS JS, JSON, WXML, WXSS pages/legal/index
+PASS JS, JSON, WXML, WXSS pages/data-rights/index
+PASS JS, JSON, WXML, WXSS ec-canvas/ec-canvas
+PASS app.wxss
+PASS leap day, Monday-first grid, calendar marks and New Year
+PASS meal and daily nutrients distinguish missing, explicit zero and partial totals across foods
+PASS calendar-only refresh on return, preserves selected day and diary drafts across midnight
+PASS stale record and stale trend responses ignored
+PASS read-only history and task save with refreshed IDs
+PASS failed recognition offers manual correction
+PASS mineTest
+PASS consentTest
+PASS rightsTest
+PASS aiTest
+PASS monitoring JSON, handlers, WXML and WXSS
+PASS separate glucose contexts, lipids, flags, same-day exercise pairing and exclusions
+PASS manual-only CRUD, validation, null clearing, duplicate submit guard, confirmation and refetch
+PASS successful save followed by failed refresh retries GET only
+PASS paging, date range, stale responses, retry, empty and nullable records
+✔ 模板事件、配置、北京时间与所选日三高入口 (6.1476ms)
+✔ 双侧容量、仅提交已完成组、计时跨后台、草稿和收藏按账号隔离 (7.0419ms)
+✔ 自定义动作、单侧、自重、辅助、计时与总重量 (2.56ms)
+✔ 有氧无动作、失败保留、重试成功 (1.4188ms)
+✔ 周计划编辑保留其他日期，按计划训练不预勾选 (1.6649ms)
+✔ 每日来源只读、体测增删、增重目标、能量完整性和回读 (2.1494ms)
+✔ 历史精确筛选、分页 PR、编辑前取整次、删除与日期上限 (2.6345ms)
+✔ 切换日期后旧响应不能覆盖新选择，失败后可重试 (1.1464ms)
+✔ 计时组改训练备注和计划名称后重读，负重、次数、秒数不变，空值才补零 (2.3142ms)
+✔ 能量表单回前台核对版本、保留日消耗，删餐后不恢复旧确认，补齐后可重新勾选 (1.6219ms)
+✔ 409 后刷新同热量的不同餐食，手动重新确认前不自动写入，读取失败禁止提交 (1.3012ms)
+✔ 清除当前服务和账号的本机运动数据，延迟回调、未完成刷新和卸载均不能回写 (2.0621ms)
+✔ 每日体重只读，新增独立健身体测后删除可恢复每日体重 (1.9919ms)
+✔ 整场计时跨后台、暂停、继续和时长回填，休息倒计时互不干扰 (2.1004ms)
+✔ 相同名称不同器械分开统计个人纪录 (0.9899ms)
+ℹ tests 15
+ℹ suites 0
+ℹ pass 15
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 44.5359
+✔ 范围覆盖六类新数据，预览包含未知键，确认后只分享一次同一份副本 (4.1965ms)
+✔ 取消预览、撤回或切到后台时不能继续分享，晚到的响应无效 (1.8353ms)
+✔ 系统取消分享、写入失败或写入期间离开均回收临时文件 (1.3222ms)
+✔ 运动页在栈时联调清理、延迟保存、卸载与再次恢复 (11.3765ms)
+✔ 撤回后运动页不在栈，取消不清理，确认只清当前账号与环境 (0.8326ms)
+✔ 身份不可用或清理失败时不误删、不报成功 (0.5511ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 23.4862
+PASS 高位下拉 40 kg × 双侧 × 8 次 × 4 组 = 2560 kg，未完成组已排除
+PASS 化验血脂 TC、TG、LDL-C、HDL-C，保存刷新及重新打开后的历史与趋势
+PASS 14 HTTP 请求，模拟微信登录、授权及页面读写

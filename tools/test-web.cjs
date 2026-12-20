@@ -48,7 +48,8 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
     chrome = os.environ.get("CHROME_PATH") or r"C:\Program Files\Google\Chrome\Application\chrome.exe"
     if not Path(chrome).exists():
         chrome = r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
-    browser = subprocess.Popen([chrome, "--headless=new","--disable-background-networking","--disable-sync",
+    width = int(os.environ.get("TEST_WIDTH", "1280"))
+    browser = subprocess.Popen([chrome, "--headless=new",f"--window-size={width},940","--disable-background-networking","--disable-sync",
         "--disable-extensions","--no-first-run","--no-default-browser-check","--disable-gpu",
         "--user-data-dir="+tmp+"/browser",sys.argv[1]+"/?apiPort="+str(api.server_port)],
         stderr=subprocess.DEVNULL)
@@ -74,6 +75,7 @@ async function exercise() {
   const click = async selector => (await wait(selector)).click()
   const send = result => fetch("/result",{method:"POST",body:result})
   try {
+    if (window!==window.top) assert(window.innerWidth===390,"内嵌视口宽度错误")
     assert(apiPort === Number(new URLSearchParams(location.search).get("apiPort")), "端口错误")
     if (location.pathname === "/admin.html") {
       find("[name=username]").value = "test"
@@ -89,7 +91,7 @@ async function exercise() {
       assert(find("#users-body").textContent.includes("138****0000"),"空值覆盖原号码")
       await click(".logout-button")
       await wait(".login-gate",el => !el.hidden)
-      return send("PASS")
+      return send("PASS browser innerWidth="+window.innerWidth)
     }
     await click("#login button")
     await wait("#consent")
@@ -109,11 +111,78 @@ async function exercise() {
     find("[name=amount]").value = "一份"
     await click("#meal button")
     await wait("[data-act=deleteMeal]")
+    await click('nav [data-act="monitoring"]')
+    const mon = await wait("#mon-entry")
+    mon.elements.context.value="lab"
+    mon.elements.tc.value="4.72"
+    mon.elements.ldl.value="2.56"
+    mon.elements.note.value="合成记录"
+    // Simulate a lost GET after a successful POST without changing server behaviour.
+    const realFetch = window.fetch
+    let writes = 0, drop = true
+    window.fetch = (url, opts) => {
+      if (String(url).includes("/monitoring")) {
+        if (opts?.method==="POST") writes++
+        else if (drop && writes) { drop=false; return Promise.reject(Error("offline")) }
+      }
+      return realFetch(url, opts)
+    }
+    await click("#mon-entry button[type=submit]")
+    await click("[data-act=mon-refresh]")
+    assert(writes===1 && !drop, "刷新重复写入")
+    window.fetch = realFetch
+    await wait("#mon-list",el=>el.textContent.includes("4.72")&&el.textContent.includes("2.56"))
+    await click("[data-act=mon-edit]")
+    ;(await wait("#mon-entry [name=ldl]")).value="2.66"
+    await click("#mon-entry button[type=submit]")
+    await wait("#mon-list",el=>el.textContent.includes("2.66"))
+    for(const [context,time,glucose] of [["before_exercise","08:30","5.9"],["after_exercise","09:45","5.6"]]) {
+      const form=await wait("#mon-entry")
+      form.elements.context.value=context
+      form.elements.time.value=time
+      form.elements.glucose.value=glucose
+      await click("#mon-entry button[type=submit]")
+      await wait("#mon-entry",el=>el!==form)
+    }
+    await wait("#mon-compare",el=>el.textContent.includes("-0.3"))
+    assert(document.documentElement.scrollWidth<=window.innerWidth+1,"监测页横向溢出")
+    await click("nav [data-act=fitness]")
+    await click('[data-act="fit-tab"][data-id="body"]')
+    const body=await wait("#fit-measurements")
+    body.elements.weight_kg.value="80"
+    body.elements.height_cm.value="180"
+    await click("#fit-measurements button[type=submit]")
+    await wait("#fit-measurements",el=>el.elements.weight_kg.defaultValue==="80")
+    await click('[data-act="fit-tab"][data-id="train"]')
+    await click('[data-act="fit-new"][data-id="general"]')
+    ;(await wait(".fit-basics [name=duration_min]")).value="60"
+    await click("[data-act=fit-add-exercise]")
+    assert(find(".fit-exercise [name=name]").value==="高位下拉","动作库首项不正确")
+    find(".fit-set [name=weight_kg]").value="40"
+    find(".fit-set [name=reps]").value="8"
+    for(let i=0;i<3;i++) await click("[data-act=fit-copy-set]")
+    await click("[data-act=fit-all]")
+    await wait("#fit-total",el=>el.textContent.replaceAll(",","").includes("2560"))
+    assert(document.documentElement.scrollWidth<=window.innerWidth+1,"训练页横向溢出")
+    await click("#fit-workout button[type=submit]")
+    await wait(".fit-record",el=>el.textContent.includes("高位下拉"))
+    await click('[data-act="fit-tab"][data-id="history"]')
+    const query=await wait("#fit-history")
+    query.elements.exercise.value="高位下拉"
+    await click("#fit-history button[type=submit]")
+    await wait(".fit-record",el=>el.textContent.replaceAll(",","").includes("2560"))
+    assert(document.documentElement.scrollWidth<=window.innerWidth+1,"页面横向溢出")
+    await click("nav [data-act=daily]")
+    await wait("#vitals")
     const picker = find("#date")
     picker.stepDown()
     picker.dispatchEvent(new Event("change",{bubbles:true}))
     await wait("#date",el => el !== picker)
     assert(!find("#template"),"历史日期可修改模板")
+    const yesterday = find("#date").value
+    await click("[data-act=create-day]")
+    await wait("#meal")
+    assert(find("#date").value===yesterday, "补录日期发生漂移")
     await click("[data-act=trend]")
     await wait("#forecast",el => el.textContent.includes("暂无预测结果") && el.querySelector("p:not(.empty)")?.textContent)
     await click("[data-act=reports]")
@@ -153,11 +222,19 @@ async function test() {
   let finish
   const outcome = new Promise(r => {finish = r})
   const runner = createServer(async (req,res) => {
+    if (req.url.startsWith("/?") && process.env.TEST_WIDTH === "390") {
+      // Chrome enforces a minimum outer window width. A nested viewport stays exactly 390 CSS pixels.
+      const portNumber = Number(new URL(req.url, "http://localhost").searchParams.get("apiPort"))
+      res.setHeader("Content-Type","text/html")
+      res.end('<!doctype html><iframe width="390" height="844" src="/index.html?apiPort='+portNumber+'"></iframe>')
+      return
+    }
     if (req.url === "/result") {
       let body = ""
       for await (const chunk of req) body += chunk
       res.end()
-      finish(body)
+      if (body.startsWith("PASS ")) console.log(body)
+      finish(body.startsWith("PASS ") ? "PASS" : body)
       return
     }
     const response = await fetch("http://127.0.0.1:" + port + req.url)
@@ -176,10 +253,10 @@ async function test() {
       ["-B","-X","utf8","-c",fixture,"http://127.0.0.1:"+runner.address().port],
       {cwd:backend,stdio:["pipe","inherit","inherit"]})
     child.on("exit",code => finish("fixture exit "+code))
-    timeout = setTimeout(() => finish("browser timeout"),40000)
+    timeout = setTimeout(() => finish("browser timeout"),65000)
     const result = await outcome
     if (result !== "PASS") throw Error(result)
-    console.log("PASS 登录、授权、待办、体征、饮食、空预测、真实上传、空识别手录确认、AI、资料、撤回、退出、管理员登录与档案脱敏")
+    console.log("PASS 登录、授权、待办、体征、饮食、保存后断网重试不重写、血脂校正、运动前后血糖差额、体测、4组高位下拉2560kg及历史查询、空预测、真实上传、空识别手录确认、AI、资料、撤回、退出、管理员登录与档案脱敏")
   } finally {
     clearTimeout(timeout)
     child?.stdin.end()

@@ -6,8 +6,8 @@
 .rights-grid { display: grid; grid-template-columns: 1fr 1fr; overflow: hidden; border: 1rpx solid #e2e8f0; border-radius: 18rpx; background: #fff; }
 .rights-item { display: flex; align-items: center; justify-content: space-between; min-height: 88rpx; padding: 18rpx 22rpx; border-right: 1rpx solid #eef2f7; border-bottom: 1rpx solid #eef2f7; }
 .rights-item:nth-child(2n) { border-right: 0; }
-.rights-label { color: #475569; font-size: 23rpx; }
-.rights-count { color: #0f766e; font-size: 28rpx; font-weight: 800; }
+.rights-label { min-width: 0; word-break: break-all; color: #475569; font-size: 23rpx; }
+.rights-count { flex-shrink: 0; margin-left: 10rpx; color: #0f766e; font-size: 28rpx; font-weight: 800; }
 .security-note { margin-top: 28rpx; padding: 26rpx; border-radius: 16rpx; color: #475569; background: #ecfdf5; font-size: 23rpx; line-height: 38rpx; }
 .security-title { display: block; margin-bottom: 10rpx; color: #065f46; font-size: 27rpx; font-weight: 800; }
 .export-button { width: 100%; margin-top: 28rpx; }

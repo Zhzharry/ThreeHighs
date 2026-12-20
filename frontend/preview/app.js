@@ -78,7 +78,7 @@ async function resume() {
     <small>后端将保存账号、个人资料与授权记录，用于身份验证和管理个人数据。</small>
     ${check("user_agreement_accepted","同意用户协议 " + (v.user_agreement || ""),false,"required")}
     <small>请只提交有权使用的资料。趋势、预测与 AI 答复仅供参考，不能替代诊疗。</small>
-    ${check("health_data_consent","授权处理健康数据 " + (v.health_data_consent || ""),false,"required")}
+    ${check("health_data_consent","授权处理血压、血糖、血脂、体测、运动、减重与饮食等健康数据，用于统计趋势和估算能耗 " + (v.health_data_consent || ""),false,"required")}
     <small>用于保存体征和饮食、分析趋势、识别和复核报告及健康问答。可在“我的”撤回授权。</small>
     <div class="row">${submit("确认授权并进入")}${btn("logout","退出登录")}</div></form></section>`)
 }
@@ -96,7 +96,7 @@ async function daily(date = today()) {
     data = await api(date === today() ? "/daily-records/today" : "/daily-records?date=" + encodeURIComponent(date))
   } catch (e) {
     if (e.code !== 40401) throw e
-    return view("daily","每日记录",dateBar(date) + empty("所选日期暂无记录"))
+    return view("daily","每日记录",dateBar(date) + empty("所选日期暂无每日表单") + btn("create-day","补录当天饮食与体征",date) + btn("monitoring","查看当天测量",date))
   }
   const {record, tasks = [], vitals, alerts = []} = data
   const day = record.record_date
@@ -104,6 +104,7 @@ async function daily(date = today()) {
   const done = tasks.filter(t => t.is_done).length
   view("daily","每日记录",`${dateBar(day)}
     ${alerts.map(a => `<aside><b>${esc(a.title)}</b>　${esc(a.description)}</aside>`).join("")}
+    <div class="row mon-entry"><span>按时段记录血压、血糖和血脂</span>${btn("monitoring","添加或查阅多次测量",day)}</div>
     <div class="grid">
       <section class="tasks">
         <div class="row"><h2>当日待办</h2><strong>${done} / ${tasks.length}</strong></div>
@@ -122,12 +123,13 @@ async function daily(date = today()) {
       </section>
       <section class="wide"><h2>饮食记录</h2>
         ${meals.map(m => `<div class="row line"><b>${esc(m.meal_name)}</b>
-          <span>${esc(m.foods.map(f => [f.name,f.amount,f.calories != null ? f.calories+" kcal" : ""].join(" ")).join("、"))}</span>
+          <span>${esc(m.foods.map(f => [f.name,f.amount,f.calories != null ? f.calories+" kcal" : "热量待补"].join(" ")).join("、"))}</span>
           ${btn("deleteMeal","删除",m.id,"danger")}</div>`).join("") || empty("当日暂无饮食记录")}
         <form id="meal" data-id="${record.id}"><div class="fields">
           <label>餐次<select name="meal_type">${options({breakfast:"早餐",lunch:"午餐",dinner:"晚餐",extra:"加餐"})}</select></label>
           ${input("name","食物名称","","required maxlength=100")}${input("amount","份量","","required maxlength=50")}
-          ${input("calories","热量 · kcal（可选）","","type=number min=0 step=0.01")}</div>${submit("添加饮食")}
+          ${input("calories","热量 · kcal（可选）","","type=number min=0 step=0.01")}
+          ${Object.entries({protein_g:"蛋白质",carbs_g:"碳水化合物",fiber_g:"膳食纤维",fat:"脂肪",sugar:"糖",salt:"盐"}).map(([k,v])=>input(k,v+" · g","","type=number min=0 step=0.01")).join("")}</div>${submit("添加饮食")}
         </form>
       </section>
     </div>`)
@@ -264,6 +266,8 @@ async function save(form) {
   }
   if (!authorized) return resume()
   const date = $("#date")?.value
+  if (form.id.startsWith("fit-")) return fitnessSubmit(form)
+  if (form.id.startsWith("mon-")) return monitoringSubmit(form)
   switch (form.id) {
     case "vitals": {
       const values = Object.entries(data).filter(([,v]) => v !== "").map(([k,v]) => [k,Number(v)])
@@ -281,8 +285,10 @@ async function save(form) {
     }
     case "meal": {
       const {meal_type,...food} = data
-      if (!food.calories) delete food.calories
-      else food.calories = Number(food.calories)
+      for (const key of ["calories","protein_g","carbs_g","fiber_g","fat","sugar","salt"]) {
+        if (!food[key]) delete food[key]
+        else food[key] = Number(food[key])
+      }
       await api(`/daily-records/${id}/meals`,"POST",{meal_type,foods:[food]})
       break
     }
@@ -337,8 +343,16 @@ async function action(button) {
     return
   }
   if (act === "resume" || !authorized) return resume()
+  if (act === "fitness") return fitness()
+  if (act.startsWith("fit-")) return fitnessAction(act,id,button)
+  if (act === "monitoring") return monitoring(id || $("#date")?.value || today())
+  if (act.startsWith("mon-")) return monitoringAction(act,id,button)
   switch (act) {
-    case "daily": return daily()
+    case "daily": return daily(id || today())
+    case "create-day":
+      try { await api("/daily-records","POST",{date:id}) }
+      catch(e) { if (e.code !== 40901) throw e }
+      return daily(id)
     case "trend": return trend()
     case "range": return trend(id)
     case "mine": return mine()
@@ -390,6 +404,11 @@ async function run(fn) {
     busy = main.inert = nav.inert = false
   }
 }
+
+document.addEventListener("change",({target}) => {
+  if (target.form?.id==="mon-entry" && target.name==="date" && !target.form.dataset.id)
+    target.form.elements.time.value=""
+})
 
 document.addEventListener("submit",event => {
   event.preventDefault()

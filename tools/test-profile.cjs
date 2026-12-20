@@ -132,10 +132,16 @@ async function rightsTest() {
   const p = page("data-rights", {
     getConsents: async () => ok({ required_complete: true }),
     withdrawHealthConsent: async () => ok({ required_complete: false }),
-    exportMyData: async () => ok({ counts: { account: 1 }, generated_at: "2026-08-23T00:00:00Z" })
+    exportMyData: async () => ok({ data: {account:{id:1}}, counts: { account: 1 }, generated_at: "2026-08-23T00:00:00Z" })
   })
   await p.onShow()
-  const exporting = p.exportData()
+  wx.pageScrollTo = () => {}
+  await p.exportData()
+  assert(!write && !share && p.data.previewReady)
+  p.cancelExport()
+  assert(!p.data.previewReady && !p.exportJSON && !write && !share)
+  await p.exportData()
+  const exporting = p.shareData()
   await tick()
   assert(p.data.isExporting)
   write.success()

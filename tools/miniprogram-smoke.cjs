@@ -30,10 +30,10 @@ async function run() {
     if (current.path === "pages/consent/index") {
       throw Error("请在测试环境阅读并选择授权后重试，脚本不会自动代为同意。")
     }
-    for (const name of ["daily", "ai", "mine"]) {
-      results.push(await inspectTab(miniProgram, "pages/"+name+"/index", "."+name+"-page"))
+    for (const name of ["daily", "fitness", "ai", "mine"]) {
+      results.push(await inspectTab(miniProgram, "pages/"+name+"/index", name === "fitness" ? ".fitness" : "."+name+"-page"))
     }
-    console.log("PASS 已连接模拟器的三个标签页", results.map(x=>x.route))
+    console.log("PASS 已连接模拟器的四个标签页", results.map(x=>x.route))
   } finally {
     await miniProgram.disconnect()
   }

@@ -65,6 +65,15 @@
     </view>
   </view>
 
+  <view class="monitor-entry" bindtap="openMonitoring" role="button" aria-label="打开三高监测">
+    <view class="monitor-symbol">＋</view>
+    <view class="monitor-copy">
+      <text class="monitor-title">三高监测</text>
+      <text class="monitor-sub">多次测量 · 血脂四项 · 运动前后</text>
+    </view>
+    <text class="monitor-more">记录 ›</text>
+  </view>
+
   <view class="panel-tabs">
     <view
       class="panel-tab {{item.key === activePanel ? 'active' : ''}}"
@@ -85,7 +94,7 @@
     <view class="section" wx:if="{{!currentRecordId}}">
       <view class="card empty-record-card">
         <text class="empty-record-title">这一天还没有健康记录</text>
-        <text class="empty-record-desc">创建后可以补录血压、血糖、体重、饮食、心情与待办。</text>
+        <text class="empty-record-desc">创建后可以补录血压、血糖、体重、饮食和心情。历史待办仅供查看。</text>
         <button class="button save-button" loading="{{isCreatingRecord}}" disabled="{{!canCreateRecord || isCreatingRecord}}" bindtap="createSelectedRecord">{{canCreateRecord ? '开始补录' : '未来日期暂不可补录'}}</button>
       </view>
     </view>
@@ -196,12 +205,13 @@
         <text class="section-note">控糖/控压/控脂</text>
       </view>
       <view class="card nutrition-card">
+        <text wx:if="{{currentRecordId && mealStatus}}" class="section-note">{{mealStatus}}</text>
         <view class="nutrition-row" wx:for="{{records.nutrition}}" wx:key="label">
           <view class="row">
             <text class="nutrition-label">{{item.label}}</text>
             <text class="nutrition-value">{{item.value}}</text>
           </view>
-          <view class="progress nutrition-progress">
+          <view wx:if="{{item.complete}}" class="progress nutrition-progress">
             <view class="progress-bar {{item.warn ? 'progress-warn' : ''}}" style="{{item.progressStyle}}"></view>
           </view>
         </view>
@@ -238,6 +248,9 @@
           <input type="digit" placeholder="热量 kcal" value="{{mealForm.calories}}" data-field="calories" bindinput="editMealField"/>
           <input type="digit" placeholder="糖 g" value="{{mealForm.sugar}}" data-field="sugar" bindinput="editMealField"/>
           <input type="digit" placeholder="脂肪 g" value="{{mealForm.fat}}" data-field="fat" bindinput="editMealField"/>
+          <input type="digit" placeholder="蛋白质 g" value="{{mealForm.protein_g}}" data-field="protein_g" bindinput="editMealField"/>
+          <input type="digit" placeholder="碳水化合物 g" value="{{mealForm.carbs_g}}" data-field="carbs_g" bindinput="editMealField"/>
+          <input type="digit" placeholder="膳食纤维 g" value="{{mealForm.fiber_g}}" data-field="fiber_g" bindinput="editMealField"/>
           <input type="digit" placeholder="盐 g" value="{{mealForm.salt}}" data-field="salt" bindinput="editMealField"/>
         </view>
         <button class="button save-button" disabled="{{savingMeal}}" loading="{{savingMeal}}" bindtap="saveMeal">{{mealForm.editingId ? '保存修改' : '保存饮食记录'}}</button>

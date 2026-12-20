@@ -1,0 +1,8 @@
+{
+  "navigationBarTitleText": "三高监测",
+  "navigationBarBackgroundColor": "#075c59",
+  "navigationBarTextStyle": "white",
+  "backgroundColor": "#f2f7f6",
+  "enablePullDownRefresh": true,
+  "backgroundTextStyle": "dark"
+}

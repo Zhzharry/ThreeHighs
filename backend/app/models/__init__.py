@@ -14,9 +14,18 @@ from .daily import (
 )
 from .report import MedicalReport, ReportIndicator
 from .state import AppState
+from .fitness import BodyMeasurement, EnergyLog, WeightGoal
+from .training import Workout, WorkoutPlan
+from .monitoring import HealthReading
 from .user import HealthProfile, User, UserConsent, UserLoginEvent, UserSettings
 
 __all__ = [
+    "BodyMeasurement",
+    "EnergyLog",
+    "WeightGoal",
+    "Workout",
+    "WorkoutPlan",
+    "HealthReading",
     "AiConversation",
     "AiMessage",
     "Announcement",

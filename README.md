@@ -1,6 +1,6 @@
-# 三高健康管理微信小程序 V1.0
+# 三高健康管理微信小程序 V1.1
 
-[本地验收与复现](docs/验收说明.md) · [研发报告](project_optimization/FINAL_REPORT.md) · [申报材料核对](docs/软著/申报核对清单.md)
+[本地验收与复现](docs/验收说明.md) · [研发报告](project_optimization/v11/FINAL_REPORT.md) · [申报材料核对](docs/软著/申报核对清单.md)
 
 启动 Docker Desktop，进入项目根目录。开发脚本使用单独的 threehighs-validation 项目，首次启动下载镜像和本地 OCR 依赖。
 
@@ -12,18 +12,27 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\启动开发环境.ps1
 - 微信开发者工具选择“小程序 → 导入”，选本项目根目录，确认 project.config.json 指向 frontend/miniprogram/。模拟器默认访问本机 15000。真机需要可访问的 HTTPS 后端和微信端配置。
 - 停止时运行 powershell -NoProfile -ExecutionPolicy Bypass -File .\停止开发环境.ps1，保留数据卷。请勿与旧 8088 端口的环境混用。
 
+## 快速试用 V1.1
+
+1. 进入“运动 → 体重与能量”，按日记录体重、身高、腰围与体脂，设置目标。体重图按自然日计算七日均值，空白日不填零。
+2. 进入“训练”，从 46 个动作中选高位下拉。双侧独立器械每侧 40 kg、每组 8 次，复制成四组并标记完成，容量为 2,560 kg。单配重栈请选择总重量，按同样数字应为 1,280 kg。历史可按日期和动作回查。
+3. 在每日记录或运动页进入三高监测，按时段记录血压、脉搏、血糖及血脂。单日、7 天、30 天、90 天均可查看。估算热量与读数对照仅用于回顾。
+4. 版本更新后请重新阅读授权内容。试用环境可能包含合成餐食，请先核对。开发演示账号不可用于存放真实健康数据。
+
+[运动与多次测量接口](docs/运动与监测接口.md) · [计量方式和热量估算](docs/training.md) · [三高指标来源](docs/monitoring.md) · [V1.0 历史报告](project_optimization/FINAL_REPORT.md)
+
 ## 目录
 
 |位置|用途|
 |---|---|
-|frontend/miniprogram/pages|每日记录、AI、我的和授权相关页面，以 app.json 注册表为准|
+|frontend/miniprogram/pages|每日记录、运动、三高监测、AI、我的和授权相关页面，以 app.json 注册表为准|
 |frontend/miniprogram/config、services、assets|开发与发布地址、接口封装、静态资源。图表组件在 ec-canvas|
 |frontend/preview|浏览器预览及管理员页面，独立前端实现|
 |backend/app/api|按页面和功能分包的 Flask-RESTful 资源|
 |backend/app/models、repositories、services|数据表、数据访问与业务逻辑|
 |backend/migrations|Alembic 迁移，启动时按顺序执行|
 |backend/tests、backend/integration_tests、tools|模块测试、接口契约、浏览器与编译检查、打包及制版脚本|
-|docs|[接口说明](docs/api.md)、[68 个接口与实现](docs/接口路由清单.md)、[数据库设计](docs/数据库设计.md)、[20 张表](docs/数据表清单.md)|
+|docs|[接口说明](docs/api.md)、[84 个接口与实现](docs/接口路由清单.md)、[数据库设计](docs/数据库设计.md)、[26 张表](docs/数据表清单.md)|
 |output/demo、output/pdf|合成演示文件、软著源程序和说明书草稿|
 |project_optimization|问题台账、独立审查、实验和验收日志|
 
@@ -31,4 +40,4 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\启动开发环境.ps1
 
 ## 交付复查
 
-在有 Git 记录的工作区内执行 tools/package_project.py 生成 dist/ThreeHighs-V1.0.zip 和校验值。工具会比对取材文件和两份 PDF 的散列。修改纳入取材的文件后应先重跑 tools/build_materials.py，并核对手工记录的页码和行数。压缩包不含仓库历史、本地环境、旧截图和用户数据。
+在有 Git 记录的工作区内执行 tools/package_project.py 生成 dist/ThreeHighs-V1.1.zip 和校验值。工具会比对取材文件和两份 PDF 的散列。修改纳入取材的文件后应先重跑 tools/build_materials.py，并核对手工记录的页码和行数。压缩包不含仓库历史、本地环境、旧截图和用户数据。

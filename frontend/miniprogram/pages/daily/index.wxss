@@ -1024,3 +1024,11 @@
   color: #0f766e;
   font-size: 23rpx;
 }
+
+.monitor-entry { display:flex; align-items:center; background:#e0f2ec; color:#10564d; padding:22rpx 24rpx; border-radius:24rpx; margin:20rpx 0; }
+.monitor-symbol { background:#136e60; color:white; font-weight:700; font-size:40rpx; width:68rpx; height:68rpx; border-radius:22rpx; text-align:center; line-height:68rpx; }
+.monitor-copy { flex:1; margin:0 18rpx; }
+.monitor-title,.monitor-sub { display:block; }
+.monitor-title { font-size:31rpx; font-weight:700; }
+.monitor-sub { font-size:23rpx; margin-top:4rpx; }
+.monitor-more { font-size:26rpx; font-weight:600; }

@@ -1,0 +1,125 @@
+/* Extend the preview palette and controls only inside the fitness view. */
+#fit-page { font-variant-numeric:tabular-nums; --leaf:#d5fba7; --amber:#a9560e }
+#fit-page :is(section,article,div,form) { min-width:0 }
+#fit-page h3 { margin:0 auto 0 0; font-size:16px; color:var(--ink) }
+#fit-page button { padding:8px 13px }
+#fit-page .fit-link { background:none; padding:5px 2px }
+#fit-page progress { accent-color:var(--teal); margin:0 }
+#fit-page details { margin:10px 0 }
+#fit-page .row { gap:9px }
+.fit-tabs,.fit-week,.fit-pair,.fit-charts,.fit-pr,.fit-basics,.fit-ex-head,.fit-set {
+  display:grid; gap:12px
+}
+.fit-tabs {
+  grid-template-columns:repeat(4,minmax(0,1fr)); gap:4px; margin:0 0 18px;
+  padding:4px; background:#deebe4; border-radius:14px; max-width:550px
+}
+#fit-page .fit-tabs button { background:none; padding:9px 1px }
+#fit-page .fit-tabs .active { color:var(--teal); background:white; box-shadow:0 2px 6px #18473814 }
+.fit-bar { display:flex; flex-wrap:wrap; align-items:end; gap:12px }
+.fit-bar label { flex:1 1 145px }
+.fit-bar .check { align-self:center; flex-basis:210px }
+#fit-date { align-items:center; margin:0 0 18px }
+#fit-date input { max-width:165px; padding:8px 10px; background:white }
+#fit-date [data-act=monitoring] { margin-left:auto }
+.fit-bar + small { display:block; margin-top:10px }
+.fit-bar button { min-height:42px }
+.fit-pair { grid-template-columns:minmax(0,1.3fr) minmax(0,1fr); gap:0 18px; align-items:start }
+.fit-stats { display:flex; flex-wrap:wrap; gap:16px; margin:20px 0 }
+.fit-stats > div { flex:1 1 auto }
+.fit-stats b,.fit-pr b { display:block; font-size:clamp(19px,2.4vw,26px); line-height:1.4 }
+.fit-stats em { font-style:normal; font-size:12px; font-weight:500 }
+.fit-hero { background:linear-gradient(120deg,#114b43,#136453); color:white; border:0 }
+.fit-hero small { color:#daf2e9 }
+.fit-hero b { color:var(--leaf) }
+.fit-week { grid-template-columns:repeat(7,1fr); gap:5px; margin:20px 0 6px }
+#fit-page .fit-week button { background:#ffffff14; color:white; font-size:12px; padding:8px 0 }
+.fit-week b { display:block; color:white; font-size:17px }
+.fit-week button::after { content:""; display:block; margin:4px auto 0; width:6px; height:6px; border-radius:50% }
+.fit-week .trained::after { background:var(--leaf) }
+.fit-week [aria-current] { box-shadow:inset 0 0 0 1.5px var(--leaf) }
+.fit-start > b { display:block; margin-top:16px }
+.fit-start > .row:last-child { margin-top:16px }
+.fit-plan,.fit-record { border-top:1px solid var(--line); padding:17px 0 }
+.fit-record:first-of-type { margin-top:16px }
+.fit-record:last-child,.fit-plan:last-child { padding-bottom:0 }
+.fit-plan > div { flex:1 }
+.fit-plan small { display:block }
+.fit-facts { color:var(--teal); margin:6px 0 }
+.fit-record ol { padding-left:24px; color:#48655e }
+.fit-pr,.fit-charts { grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr)); margin-top:16px }
+.fit-pr > div,.fit-chart { margin:0; padding:14px; background:#f6faf8; border-radius:14px; font-size:13px }
+.fit-pr b { font-size:17px; margin:6px 0 }
+.fit-chart figcaption { color:var(--teal); font-weight:650 }
+.fit-chart span { float:right }
+.fit-chart figcaption span { color:var(--amber) }
+.fit-chart small { display:block }
+.fit-chart svg { display:block; width:100%; margin:8px 0 }
+.fit-chart polyline { stroke:currentColor; stroke-width:2; vector-effect:non-scaling-stroke; fill:none; stroke-linejoin:round }
+.fit-chart g { fill:currentColor }
+.fit-data { color:var(--teal) }
+.fit-avg { color:var(--amber) }
+.fit-avg polyline { stroke-dasharray:5 4 }
+.fit-basics { grid-template-columns:repeat(4,minmax(0,1fr)) }
+.fit-basics > :nth-child(7),#fit-plan .fit-basics > label { grid-column:span 2 }
+.fit-clock,.fit-save { padding:12px; border-radius:14px; background:#ebf4ee; color:var(--ink) }
+.fit-clock output { min-width:70px; font-size:21px; font-weight:700 }
+.fit-clock span { margin-left:auto; font-weight:700 }
+#fit-page .fit-clock button { background:white }
+.fit-guide { font-size:13px }
+#fit-exercises:empty { display:none }
+.fit-exercise { padding:16px; border:1px solid #cddfd7; border-radius:16px }
+.fit-exercise + .fit-exercise { margin-top:16px }
+.fit-ex-head { grid-template-columns:1fr 1.2fr 1fr auto; align-items:end }
+.fit-sets { counter-reset:sets; margin:14px 0 }
+.fit-set {
+  grid-template-columns:auto auto repeat(5,minmax(0,1fr)) minmax(0,1.6fr) auto;
+  counter-increment:sets; align-items:end; gap:9px; border-top:1px solid var(--line); padding:12px 0
+}
+.fit-index::after { content:counter(sets) }
+.fit-index { min-width:24px; text-align:center; line-height:24px; color:var(--teal); background:var(--soft); border-radius:50%; margin-bottom:7px }
+.fit-set .check { margin-bottom:8px; font-size:13px; gap:5px }
+.fit-set:has(:checked) .fit-index { color:white; background:var(--teal) }
+.fit-set label { gap:3px; font-size:13px }
+#fit-page .fit-set input:not([type=checkbox]) { padding:8px }
+#fit-plan .fit-set { grid-template-columns:auto repeat(5,minmax(0,1fr)) minmax(0,1.6fr) auto }
+.fit-exercise[data-mode=timed] .fit-set label:has([name=seconds]) { color:var(--teal); font-weight:650 }
+.fit-exercise[data-mode=timed] [name=seconds] { border-color:var(--teal) }
+.fit-picker { padding:16px; border-radius:14px; background:#f4f8f6 }
+.fit-picker .fields { margin:12px 0 }
+#fit-library { display:flex; gap:8px; flex-wrap:wrap; max-height:195px; overflow:auto; padding:4px; margin-bottom:8px }
+#fit-page #fit-library button { background:white; border:1px solid var(--line) }
+.fit-save { position:sticky; bottom:8px; background:#124f47; color:white; box-shadow:0 5px 18px #15423720 }
+.fit-save button { margin-left:auto; background:var(--leaf); color:#164334 }
+@media(max-width:860px) {
+  .fit-ex-head,.fit-basics { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  .fit-pair { grid-template-columns:minmax(0,1fr) }
+  .fit-set,#fit-plan .fit-set { grid-template-columns:repeat(4,minmax(0,1fr)); align-items:center }
+  .fit-set .fit-index { justify-self:start; margin:0 }
+  .fit-set .check { margin:0; grid-column:2/4 }
+  .fit-set button { grid-column:4; grid-row:1; justify-self:end }
+  .fit-set label:has([name=note]) { grid-column:span 3 }
+  #fit-plan .fit-set .fit-index { grid-column:1/4 }
+}
+@media(max-width:510px) {
+  #fit-page .fit-tabs button { font-size:13px }
+  #fit-page .row,.fit-bar,.fit-stats { gap:8px }
+  .fit-bar label { flex-basis:135px }
+  #fit-date input { flex:1 1 135px }
+  #fit-page button { padding:8px 10px; font-size:13px }
+  .fit-stats > div { flex-basis:27% }
+  .fit-stats em { display:block }
+  .fit-clock span { margin-left:0; flex-basis:100% }
+  .fit-exercise,.fit-picker { padding:10px }
+  #fit-editor { padding:14px }
+  .fit-set,#fit-plan .fit-set { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px }
+  .fit-set .fit-index { display:none }
+  .fit-set .check { grid-column:1 }
+  .fit-set button { grid-column:2 }
+  #fit-plan .fit-set .fit-index { display:block; grid-column:1 }
+  .fit-set label:has([name=note]) { grid-column:auto }
+  .fit-ex-head { grid-template-columns:minmax(0,1fr) }
+  .fit-ex-head .row { justify-content:space-between }
+  .fit-save strong { font-size:13px }
+  .fit-week { gap:3px }
+}

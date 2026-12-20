@@ -1,0 +1,8 @@
+Flask test client + memory SQLite, synthetic data, single client, warm reads
+30 daily calls            n= 5 SQL=270 median=  96.04 ms range=[94.42, 104.36]
+30-day batch              n=11 SQL=  9 median=   3.49 ms range=[3.19, 3.96]
+PASS identical weights, dates and trailing seven-day averages on 24 observed days
+366-day batch             n=11 SQL=  9 median=   7.38 ms range=[7.01, 7.87]
+90 days monitoring        n=11 SQL=  5 median=   8.91 ms range=[8.54, 12.96]
+90 days by exercise       n=11 SQL=  3 median=   4.29 ms range=[3.81, 5.04]
+PASS 360 manual observations and 90 workouts; exact name and all-page totals

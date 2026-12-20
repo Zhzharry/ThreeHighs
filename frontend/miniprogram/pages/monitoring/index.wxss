@@ -1,0 +1,201 @@
+page {
+  background: #f2f7f6;
+  color: #173c3b;
+  font-size: 28rpx;
+  line-height: 1.5;
+}
+
+button {
+  width: auto;
+  margin: 0;
+  padding: 0;
+  font-weight: 500;
+  font-size: 28rpx;
+  line-height: 1.4;
+  border-radius: 16rpx;
+}
+
+button[disabled] { opacity: .55; }
+button.button-hover { opacity: .8; }
+.monitor { padding-bottom: calc(172rpx + env(safe-area-inset-bottom)); }
+.body, .form-body { padding: 0 26rpx; }
+
+.cover {
+  padding: 28rpx 34rpx 32rpx;
+  background: linear-gradient(150deg, #075c59 15%, #08776f 76%, #0c8579);
+  color: white;
+  border-radius: 0 0 42rpx 42rpx;
+  box-shadow: 0 12rpx 32rpx rgba(13, 93, 86, .1);
+}
+
+.caption, .total { font-size: 26rpx; color: #d3f6ec; }
+.date-trigger { padding: 6rpx 0; }
+.date-value { font-weight: 650; font-size: 46rpx; letter-spacing: 1rpx; }
+.caret { font-size: 30rpx; vertical-align: middle; }
+.total-number { font-size: 42rpx; color: #fff; font-weight: 600; }
+
+.segments {
+  display: flex;
+  padding: 6rpx;
+  margin-top: 22rpx;
+  border-radius: 20rpx;
+  background: rgba(0, 49, 48, .36);
+}
+
+button.segment {
+  width: 0;
+  flex: 1;
+  background: transparent;
+  color: white;
+  line-height: 72rpx;
+}
+
+.segment.current { color: #075c59; background: #fff; font-weight: 650; }
+.scope { margin: 22rpx 0 0; color: #486661; font-size: 25rpx; }
+.filter, .flag-toggle {
+  background: #dff1ed;
+  color: #085f58;
+  border-radius: 40rpx;
+  padding: 14rpx 22rpx;
+  font-size: 26rpx;
+  font-weight: 600;
+}
+
+.panel {
+  margin-top: 20rpx;
+  padding: 28rpx;
+  border: 1rpx solid #e1ebe8;
+  border-radius: 26rpx;
+  background: white;
+  box-shadow: 0 6rpx 20rpx rgba(21, 77, 66, .045);
+}
+
+.heading { font-size: 34rpx; font-weight: 650; color: #153f3a; }
+.hint, .blank { font-size: 25rpx; color: #576d69; }
+.blank { text-align: center; padding: 64rpx 26rpx; }
+.blank .heading { margin-bottom: 14rpx; }
+.warning, .link.danger { color: #ab392f; }
+.warning { margin-bottom: 14rpx; text-align: center; word-break: break-all; }
+
+.options, .fields, .readings {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+
+.options { margin-top: 12rpx; }
+button.choice {
+  margin: 10rpx 0 0;
+  width: 23.8%;
+  color: #205450;
+  font-size: 26rpx;
+  line-height: 72rpx;
+  background: #eaf5f2;
+}
+
+.choice.faded { color: #647571; background: #f4f6f6; }
+.choice.chosen { color: white; background: #08756b; font-weight: 650; }
+.metric-name { margin: 30rpx 0 12rpx; font-size: 28rpx; font-weight: 600; }
+.table-line {
+  display: flex;
+  padding: 16rpx 12rpx;
+  font-size: 27rpx;
+  border-bottom: 1rpx solid #eef3f2;
+}
+.table-line text { flex: 1; text-align: right; }
+.table-line text:first-child { flex: 1.2; text-align: left; }
+.table-head { color: #576d69; font-size: 24rpx; }
+.highlight { background: #e3f5ef; color: #05685d; font-weight: 650; border-radius: 12rpx; }
+.latest { margin: 22rpx 0 12rpx; }
+.reading { font-size: 58rpx; font-weight: 700; color: #056c63; line-height: 1.2; }
+.right { font-size: 26rpx; text-align: right; }
+.right .hint { margin-top: 8rpx; }
+.bounds { color: #426660; font-size: 25rpx; border-bottom: 1rpx dashed #d5e4e1; padding: 8rpx 0 18rpx; }
+
+.plot {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding-top: 20rpx;
+}
+.sample {
+  width: 16.66%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  color: #536e69;
+  font-size: 23rpx;
+}
+
+.point-value { color: #165952; font-size: 24rpx; font-weight: 600; }
+.column {
+  width: 38rpx;
+  margin: 8rpx 0 12rpx;
+  border-radius: 10rpx 10rpx 4rpx 4rpx;
+  background: linear-gradient(180deg, #108d82, #7acfc0);
+}
+
+.chart-tools { border-top: 1rpx solid #edf3f1; margin-top: 16rpx; }
+button.link { width: auto; background: transparent; line-height: 78rpx; color: #076a61; padding: 0 14rpx; }
+.link[disabled] { background: transparent; color: #667c76; }
+.comparison {
+  display: flex;
+  padding: 20rpx 0;
+  margin: 22rpx 0;
+  border-radius: 18rpx;
+  background: #eaf6f3;
+  font-size: 24rpx;
+  color: #486661;
+  text-align: center;
+}
+.comparison > view { flex: 1; }
+.comparison > view > view { font-size: 36rpx; font-weight: 650; color: #076a61; }
+
+.history-head { margin: 38rpx 0 0; }
+.flag-toggle, .flag { background: #fff0d8; color: #85400b; }
+.flag-toggle.flag-on { color: #fff; background: #8d4a15; }
+.record { padding-bottom: 12rpx; }
+.stamp { font-size: 30rpx; font-weight: 650; }
+.scene { padding: 6rpx 18rpx; border-radius: 30rpx; background: #def4ef; color: #09645e; font-size: 25rpx; }
+.measure, .field { width: 48.6%; margin-top: 18rpx; }
+.number { font-size: 36rpx; font-weight: 600; }
+.flag, .note { margin-top: 14rpx; word-break: break-all; font-size: 26rpx; }
+.flag { padding: 12rpx 16rpx; border-radius: 12rpx; }
+.note { white-space: pre-wrap; color: #45625f; }
+.foot { border-top: 1rpx solid #e8efed; margin-top: 22rpx; min-height: 76rpx; }
+.actions { display: flex; }
+.actions .link { min-width: 100rpx; }
+button.soft { width: 100%; margin: 20rpx auto 0; line-height: 80rpx; background: #dfefeb; color: #09635b; }
+.disclaimer { text-align: center; margin: 32rpx 0; }
+
+.dock, .save-area {
+  padding: 18rpx 28rpx calc(18rpx + env(safe-area-inset-bottom));
+  background: #fff;
+  box-shadow: 0 -6rpx 22rpx rgba(23, 71, 66, .06);
+}
+
+.dock, .editor { position: fixed; bottom: 0; left: 0; right: 0; z-index: 5; }
+button.primary { width: 100%; line-height: 90rpx; background: #08766c; color: white; font-size: 32rpx; font-weight: 650; }
+.editor { top: 0; display: flex; flex-direction: column; background: #f2f7f6; }
+.editor-top { padding: 12rpx 26rpx; background: #fff; }
+.form-scroll { flex: 1; height: 0; }
+.form-body { padding-bottom: 36rpx; }
+.date-field { width: 55%; }
+.time-field { width: 42%; }
+.clear { color: #086c63; padding: 0 10rpx; }
+.subhead { margin: 28rpx 0 8rpx; font-weight: 600; }
+.lipid { width: 100%; padding-top: 24rpx; border-top: 1rpx solid #e6eeec; }
+.field-name { font-size: 26rpx; }
+.input-box, .memo {
+  padding: 0 16rpx;
+  margin-top: 10rpx;
+  box-sizing: border-box;
+  border: 2rpx solid #dce8e5;
+  background: #f6faf9;
+  border-radius: 14rpx;
+  line-height: 84rpx;
+  height: 84rpx;
+}
+.input-box input { flex: 1; min-width: 0; font-size: 32rpx; height: 76rpx; }
+.input-box .hint { margin-left: 8rpx; white-space: nowrap; }
+.memo { width: 100%; height: 164rpx; padding: 16rpx; line-height: 1.5; }

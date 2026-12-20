@@ -1,0 +1,264 @@
+// node tools/test-native-flow.cjs — real Page handlers, services/api.js and Flask.
+const assert = require("node:assert/strict")
+const { spawn } = require("node:child_process")
+const { once } = require("node:events")
+const { readFileSync } = require("node:fs")
+const { resolve } = require("node:path")
+const { createInterface } = require("node:readline")
+
+const root = resolve(__dirname, "..")
+const mini = resolve(root, "frontend/miniprogram")
+const fixture = String.raw`
+import logging, secrets, sys, threading
+from werkzeug.serving import make_server
+from app import create_app
+from app.config import Config
+
+class TestConfig(Config):
+    APP_ENV = "testing"
+    SECRET_KEY = secrets.token_hex()
+    SQLALCHEMY_DATABASE_URI = "sqlite:///:memory:"
+    UPLOAD_FOLDER = "./unused-native-test-uploads"
+    AUTO_CREATE_TABLES = DOMAIN_REPOSITORIES_ENABLED = True
+    AUTH_REQUIRED = HEALTH_CONSENT_REQUIRED = TOKEN_VERSION_REQUIRED = True
+    SEED_DEMO = PERSIST_DEMO_STATE = False
+    WECHAT_LOGIN_MODE = "mock"
+    WECHAT_MOCK_OPENID = "native-flow-test"
+    RATELIMIT_STORAGE_URI = "memory://"
+
+logging.getLogger("werkzeug").setLevel(logging.ERROR)
+with make_server("127.0.0.1", 0, create_app(TestConfig)) as server:
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    print(server.server_port, flush=True)
+    sys.stdin.readline()
+    server.shutdown()
+`
+
+const calls = []
+const storage = new Map()
+let destination, lastToast
+
+function installWx(origin) {
+  global.wx = {
+    getAccountInfoSync: () => ({ miniProgram: { envVersion: "develop" } }),
+    login: ({ success }) => success({ code: "native-test-code" }),
+    getStorageSync: key => structuredClone(storage.get(key)),
+    setStorageSync: (key, value) => storage.set(key, structuredClone(value)),
+    removeStorageSync: key => storage.delete(key),
+    pageScrollTo() {},
+    showToast({ title }) { lastToast = title },
+    showModal({ success }) { success({ confirm: true, cancel: false }) },
+    navigateTo({ url }) { destination = url },
+    async request({ url, method, header, data, timeout, success, fail }) {
+      try {
+        const target = new URL(url)
+        assert.equal(target.origin, origin, "请求只能发往本次测试的 Flask 端口")
+        assert.ok(target.pathname.startsWith("/api/v1/"))
+        if (method === "GET") {
+          for (const [key, value] of Object.entries(data)) target.searchParams.append(key, value)
+        }
+        const response = await fetch(target, {
+          method, headers: { "content-type": "application/json", ...header },
+          body: method === "GET" ? undefined : JSON.stringify(data),
+          redirect: "error", signal: AbortSignal.timeout(timeout)
+        })
+        const result = await response.json()
+        const path = target.pathname.slice("/api/v1".length)
+        calls.push({ method, path, query: target.searchParams, status: response.status,
+          code: result.code, message: result.message,
+          data: path === "/auth/wechat-login" ? null : structuredClone(result.data) })
+        success({ statusCode: response.status, data: result })
+      } catch (err) { fail(err) }
+    }
+  }
+  require(resolve(mini, "config/index")).API_ORIGINS.develop = origin
+}
+
+function mount(name) {
+  const file = require.resolve(resolve(mini, "pages", name, "index.js"))
+  let page
+  global.Page = definition => { page = definition }
+  delete require.cache[file]
+  require(file)
+  const wxml = readFileSync(resolve(mini, "pages", name, "index.wxml"), "utf8")
+  for (const [, handler] of wxml.matchAll(/(?:bind|catch):?\w+="(\w+)"/g)) {
+    assert.equal(typeof page[handler], "function", name + " 缺少事件处理函数 " + handler)
+  }
+  page.setData = function (patch) {
+    for (const [path, value] of Object.entries(patch)) {
+      const keys = path.replace(/\[(\d+)\]/g, ".$1").split(".")
+      const leaf = keys.pop()
+      const parent = keys.reduce((obj, key) => obj[key], this.data)
+      parent[leaf] = structuredClone(value)
+    }
+  }
+  return page
+}
+
+const event = (dataset = {}, value) => ({ currentTarget: { dataset }, detail: { value } })
+
+function onlyCall(method, path, since = 0) {
+  const matches = calls.slice(since).filter(c => c.method === method && c.path === path)
+  assert.equal(matches.length, 1, `预期一次 ${method} ${path}，实际 ${matches.length}。页面提示 ${lastToast || "无"}`)
+  return matches[0]
+}
+
+function checkWorkout(row, date) {
+  assert.ok(row.id)
+  assert.equal(row.date, date)
+  assert.equal(row.sets_count, 4)
+  assert.equal(row.volume_kg, 2560)
+  assert.equal(row.exercises.length, 1)
+  const [exercise] = row.exercises
+  assert.equal(exercise.name, "高位下拉")
+  assert.equal(exercise.mode, "per_side")
+  assert.equal(exercise.sets.length, 4)
+  for (const set of exercise.sets) {
+    assert.equal(set.weight_kg, 40)
+    assert.equal(set.reps, 8)
+  }
+}
+
+async function training(date) {
+  const page = mount("fitness")
+  try {
+    page.onLoad({ date })
+    await page.onShow()
+    assert.equal(page.data.error, "")
+    assert.deepEqual(page.data.overview.training_dates, [])
+    page.start(event())
+    page.editInput(event({ key: "weight_kg" }, "72"))
+    page.editInput(event({ key: "duration_min" }, "35"))
+    page.openLibrary()
+    const i = page.data.choices.findIndex(ex => ex.name === "高位下拉" && ex.mode === "per_side")
+    assert.ok(i >= 0, "动作库缺少双侧高位下拉")
+    page.addExercise(event({ i }))
+    page.closeLibrary()
+    page.editInput(event({ i: 0, j: 0, key: "weight_kg" }, "40"))
+    page.editInput(event({ i: 0, j: 0, key: "reps" }, "8"))
+    // Each add copies the previous inputs. Leave the fifth set unchecked.
+    for (let j = 0; j < 4; j++) {
+      await page.exerciseAction(event({ i: 0, j, action: "done" }))
+      await page.exerciseAction(event({ i: 0, action: "add" }))
+    }
+    assert.deepEqual(page.data.stats, { kg: 2560, count: 4, pending: 1 })
+    await page.saveEdit()
+    assert.equal(page.data.error, "")
+    assert.equal(page.data.draft, null, lastToast)
+    assert.deepEqual(page.data.overview.training_dates, [date])
+    const saved = onlyCall("POST", "/fitness/workouts").data
+    checkWorkout(saved, date)
+
+    const before = calls.length
+    await page.dayHistory()
+    assert.equal(page.data.searchError, "")
+    const history = onlyCall("GET", "/fitness/workouts", before)
+    assert.equal(history.query.has("exercise"), false)
+    assert.equal(history.query.get("start_date"), date)
+    assert.equal(history.query.get("end_date"), date)
+    assert.deepEqual(history.data.items, [saved])
+    assert.equal(page.data.history.length, 1)
+    page.expand(event({ i: 0 }))
+    assert.equal(page.data.expanded, 0)
+    assert.equal(page.data.history[0].id, saved.id)
+    checkWorkout({ ...page.data.history[0], exercises: page.data.detail }, date)
+    assert.equal(page.data.summary.volume_kg, 2560)
+    assert.equal(page.data.summary.sets_count, 4)
+    assert.equal(page.data.summary.count, 1)
+    console.log("PASS 高位下拉 40 kg × 双侧 × 8 次 × 4 组 = 2560 kg，未完成组已排除")
+    page.switchTab(event({ i: 0 }))
+    page.monitor()
+    assert.equal(destination, "/pages/monitoring/index?date=" + date)
+  } finally { page.onUnload() }
+}
+
+async function lipids(date) {
+  const options = Object.fromEntries(new URLSearchParams(destination.split("?")[1]))
+  const values = { tc: 4.56, tg: 1.12, ldl: 2.123, hdl: 1.35 }
+  const page = mount("monitoring")
+  await page.onLoad(options)
+  assert.equal(page.data.error, "")
+  assert.equal(page.data.count, 0)
+  page.openForm(event())
+  page.editField(event({ key: "context", scene: "lab" }))
+  page.editField(event({ key: "time" }, "08:40"))
+  for (const [key, value] of Object.entries(values)) page.editField(event({ key }, String(value)))
+  const before = calls.length
+  await page.save()
+  assert.equal(page.data.formError, "")
+  assert.equal(page.data.error, "")
+  assert.equal(page.data.form, null)
+  const saved = onlyCall("POST", "/monitoring").data
+  assert.ok(saved.id)
+  assert.equal(onlyCall("GET", "/monitoring", before).data.entries[0].id, saved.id)
+  assert.equal(page.data.count, 1)
+  page.onUnload()
+
+  const fresh = mount("monitoring")
+  const reload = calls.length
+  await fresh.onLoad(options)
+  assert.equal(fresh.data.error, "")
+  const [entry] = onlyCall("GET", "/monitoring", reload).data.entries
+  assert.equal(entry.id, saved.id)
+  assert.equal(entry.source, "manual")
+  assert.equal(entry.context, "lab")
+  assert.equal(entry.date, date)
+  assert.equal(entry.time, "08:40")
+  assert.equal(fresh.data.history.length, 1)
+  const { readings, editable } = fresh.data.history[0]
+  assert.equal(editable, true)
+  assert.deepEqual(readings.map(r => r.label), ["TC", "TG", "LDL-C", "HDL-C"])
+  assert.deepEqual(readings.map(r => r.value), Object.values(values))
+  for (const [key, value] of Object.entries(values)) {
+    assert.equal(entry[key], value)
+    fresh.changeMetric(event({ key }))
+    assert.equal(fresh.data.chart.selected.latest, value)
+    assert.equal(fresh.data.metric.unit, "mmol/L")
+  }
+  fresh.onUnload()
+  console.log("PASS 化验血脂 TC、TG、LDL-C、HDL-C，保存刷新及重新打开后的历史与趋势")
+}
+
+async function run() {
+  const server = spawn(resolve(root, ".venv/Scripts/python.exe"), ["-B", "-X", "utf8", "-c", fixture], {
+    cwd: resolve(root, "backend"), windowsHide: true, stdio: ["pipe", "pipe", "inherit"]
+  })
+  const closed = once(server, "close")
+  const lines = createInterface({ input: server.stdout })
+  const deadline = setTimeout(() => server.kill(), 60000).unref()
+  try {
+    const [port] = await Promise.race([
+      once(lines, "line"),
+      closed.then(([code]) => { throw Error("Flask 启动失败，退出码 " + code) })
+    ])
+    assert.match(port, /^[1-9]\d{0,4}$/)
+    installWx("http://127.0.0.1:" + port)
+    const api = require(resolve(mini, "services/api"))
+    const consent = await api.acceptConsents({
+      privacy_policy_accepted: true, user_agreement_accepted: true, health_data_consent: true
+    })
+    assert.equal(consent.code, 0, consent.message)
+    onlyCall("POST", "/auth/wechat-login")
+    onlyCall("PUT", "/me/consents")
+    // A past Beijing date also tests date propagation without a midnight race.
+    const date = new Date(Date.now() + 8 * 3600000 - 86400000).toISOString().slice(0, 10)
+    await training(date)
+    await lipids(date)
+    for (const call of calls) {
+      assert.ok(call.status >= 200 && call.status < 300 && call.code === 0, call.message)
+      assert.equal(typeof call.message, "string")
+    }
+    console.log(`PASS ${calls.length} HTTP 请求，模拟微信登录、授权及页面读写`)
+  } finally {
+    server.stdin.end()
+    const [code] = await closed
+    clearTimeout(deadline)
+    assert.equal(code, 0, "Flask 异常退出")
+  }
+}
+
+run().catch(error => {
+  for (const c of calls) console.error(c.method, c.path, c.status, c.code, c.message)
+  console.error(error)
+  process.exitCode = 1
+})

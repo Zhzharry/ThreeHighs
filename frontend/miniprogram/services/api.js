@@ -149,6 +149,7 @@ function upload(path, filePath, formData = {}, canRetryAuth = true) {
 }
 
 module.exports = {
+  request,
   ensureLogin,
   getRuntimeConfig: () => ({ envVersion: runtimeConfig.ENV_VERSION, apiBaseUrl: apiBaseUrl() }),
   login: (data) => request("/auth/wechat-login", { method: "POST", data }),

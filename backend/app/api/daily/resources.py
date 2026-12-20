@@ -47,7 +47,9 @@ def _meal_error(payload, *, partial=False):
     foods = payload.get("foods")
     if not isinstance(foods, list) or not foods:
         return "请至少填写一种食物"
-    totals = dict.fromkeys(("calories", "sugar", "fat", "salt"), Decimal(0))
+    totals = dict.fromkeys(
+        ("calories", "sugar", "fat", "salt", "protein_g", "carbs_g", "fiber_g"), Decimal(0)
+    )
     for index, food in enumerate(foods, 1):
         if (
             not isinstance(food, dict)
@@ -189,8 +191,8 @@ class DailyVitalsResource(_DailyResource):
             payload[field] = int(value) if field.endswith("_pressure") else value
         try:
             data = store.update_vitals(record_id, payload, current_user_id())
-        except ValueError:
-            return fail("测量时间与每日记录日期不一致")
+        except ValueError as exc:
+            return fail(str(exc))
         if data is None:
             return fail("每日记录不存在", 40401, 404)
         return success(data)

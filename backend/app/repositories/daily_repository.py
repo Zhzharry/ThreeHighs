@@ -133,21 +133,26 @@ class DailyRepository:
         _, last_day = calendar.monthrange(month_start.year, month_start.month)
         start = date(month_start.year, month_start.month, 1)
         end = date(month_start.year, month_start.month, last_day)
-        has_alert = (
-            db.session.query(HealthAlert.id)
-            .filter(
-                HealthAlert.user_id == user_id,
-                HealthAlert.record_date == DailyRecord.record_date,
-            )
-            .exists()
-        )
+        from app.models import BodyMeasurement, HealthReading, Workout
+
+        # One query even for a full month. A workout-only day must not create a diary.
+        sources = (DailyRecord.record_date, BodyMeasurement.record_date,
+                   HealthReading.reading_date, Workout.record_date)
+        dates = db.union(*(
+            db.select(col.label("day")).where(
+                col.class_.user_id == user_id, col.between(start, end)
+            ) for col in sources
+        )).subquery()
+        has_alert = db.session.query(HealthAlert.id).filter(
+            HealthAlert.user_id == user_id, HealthAlert.record_date == dates.c.day
+        ).exists()
         rows = (
-            db.session.query(DailyRecord.record_date, DailyRecord.completion_rate, has_alert)
-            .filter(
-                DailyRecord.user_id == user_id,
-                DailyRecord.record_date.between(start, end),
-            )
-            .order_by(DailyRecord.record_date)
+            db.session.query(dates.c.day, DailyRecord.completion_rate, has_alert)
+            .select_from(dates)
+            .outerjoin(DailyRecord, db.and_(
+                DailyRecord.user_id == user_id, DailyRecord.record_date == dates.c.day
+            ))
+            .order_by(dates.c.day)
             .all()
         )
         days = [
@@ -218,6 +223,16 @@ class DailyRepository:
                 setattr(row, key, payload[key])
         if row.demo_fields:
             row.demo_fields = [k for k in row.demo_fields if k not in payload]
+        pressures = {"systolic_pressure", "diastolic_pressure"}
+        if (
+            pressures.intersection(payload)
+            and not pressures.intersection(row.demo_fields or [])
+            and row.systolic_pressure is not None
+            and row.diastolic_pressure is not None
+            and row.systolic_pressure <= row.diastolic_pressure
+        ):
+            db.session.rollback()
+            raise ValueError("收缩压应大于舒张压，请核对输入")
         if "measured_at" in payload:
             row.measured_at = _datetime(payload["measured_at"])
         elif row.measured_at is None and record.record_date == _now().date():
@@ -289,8 +304,22 @@ class DailyRepository:
         ]
         return {"meals": [cls.serialize_meal(row) for row in rows], "summary": cls._summary(totals)}
 
+    @staticmethod
+    def _invalidate_energy(record_id, user_id):
+        from app.models.fitness import EnergyLog
+
+        day = (
+            db.session.query(DailyRecord.record_date)
+            .filter_by(id=record_id, user_id=user_id)
+            .scalar()
+        )
+        EnergyLog.query.filter_by(record_date=day, user_id=user_id, complete=True).update(
+            {"complete": False}, synchronize_session=False
+        )
+
     @classmethod
     def add_meal(cls, record_id, payload, user_id=1):
+        cls.lock_user(user_id)
         if cls.get_by_id(record_id, user_id) is None:
             return None
         now = _now()
@@ -311,6 +340,7 @@ class DailyRepository:
             updated_at=now,
         )
         db.session.add(row)
+        cls._invalidate_energy(record_id, user_id)
         db.session.commit()
         return cls.serialize_meal(row)
 
@@ -336,17 +366,22 @@ class DailyRepository:
             row.fat_g = totals["fat"]
             row.salt_g = totals["salt"]
         row.updated_at = _now()
+        cls._invalidate_energy(row.daily_record_id, user_id)
         db.session.commit()
         return cls.serialize_meal(row)
 
     @classmethod
     def delete_meal(cls, meal_id, user_id=1):
         cls.lock_user(user_id)
-        deleted = MealRecord.query.filter_by(id=meal_id, user_id=user_id).delete(
-            synchronize_session=False
+        row = (
+            MealRecord.query.filter_by(id=meal_id, user_id=user_id).with_for_update().one_or_none()
         )
+        if row is None:
+            return False
+        cls._invalidate_energy(row.daily_record_id, user_id)
+        db.session.delete(row)
         db.session.commit()
-        return deleted == 1
+        return True
 
 
 def bootstrap_daily_data(store):

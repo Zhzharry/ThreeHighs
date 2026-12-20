@@ -99,31 +99,47 @@ function mapForms(vitals = {}) {
   ]
 }
 
-function mapNutrition(summary = {}) {
-  const calories = Number(summary.calories || 0)
-  const sugar = Number(summary.sugar || 0)
-  const fat = Number(summary.fat || 0)
-  const salt = Number(summary.salt || 0)
+// The daily summary treats omissions as zero. Only food details distinguish the two.
+function nutrient(foods, key) {
+  let sum = 0, known = 0
+  for (const food of foods) {
+    const raw = food?.[key]
+    if (typeof raw !== "number" && !(typeof raw === "string" && raw.trim())) continue
+    const value = Number(raw)
+    if (!Number.isFinite(value) || value < 0) continue
+    sum += value
+    known++
+  }
+  if (!known) return { value: "待补", complete: false }
+  const complete = known === foods.length
+  const unit = key === "calories" ? "kcal" : "g"
+  const amount = sum > 0 && sum < 0.01 ? "<0.01" : Number(sum.toFixed(2))
+  return { sum, complete, value: `${complete ? "" : "已知小计 "}${amount} ${unit}` }
+}
 
-  const withProgressStyle = (item) => ({
-    ...item,
-    progressStyle: `width: ${item.progress}%;`
-  })
-
+function mapNutrition(meals = []) {
+  const foods = []
+  for (const meal of meals) {
+    if (meal.foods?.length) foods.push(...meal.foods)
+    else foods.push(null)
+  }
   return [
-    { label: "热量", value: `${calories || 0} kcal`, progress: Math.min(Math.round(calories / 20), 100), warn: false },
-    { label: "糖分", value: `${sugar || 0} g`, progress: Math.min(Math.round(sugar * 2), 100), warn: sugar > 50 },
-    { label: "脂肪", value: `${fat || 0} g`, progress: Math.min(Math.round(fat * 1.6), 100), warn: fat > 60 },
-    { label: "盐分", value: `${salt || 0} g`, progress: Math.min(Math.round(salt * 18), 100), warn: salt > 5 }
-  ].map(withProgressStyle)
+    ["calories", "热量", 0.05, Infinity],
+    ["sugar", "糖分", 2, 50],
+    ["fat", "脂肪", 1.6, 60],
+    ["salt", "盐分", 18, 5]
+  ].map(([key, label, scale, limit]) => {
+    const { sum, complete, value } = nutrient(foods, key)
+    const progress = complete ? Math.min(Math.round(sum * scale), 100) : null
+    return { label, value, complete, progress, warn: complete && sum > limit,
+      progressStyle: complete ? `width: ${progress}%;` : "" }
+  })
 }
 
 function mapMeals(meals = []) {
   return meals.map((meal) => {
     const foods = meal.foods || []
-    const calories = foods.reduce((sum, food) => sum + Number(food.calories || 0), 0)
-    const sugar = foods.reduce((sum, food) => sum + Number(food.sugar || 0), 0)
-    const salt = foods.reduce((sum, food) => sum + Number(food.salt || 0), 0)
+    const calories = nutrient(foods, "calories").value
 
     return {
       id: meal.id,
@@ -131,9 +147,9 @@ function mapMeals(meals = []) {
       firstFood: foods[0] || {}, otherFoods: foods.slice(1),
       name: meal.meal_name,
       text: foods.map((food) => `${food.name}${food.amount ? ` ${food.amount}` : ""}`).join("、") || "暂无食物明细",
-      calories: `${Math.round(calories)} kcal`,
-      sugar: `${sugar.toFixed(1)}g`,
-      salt: `${salt.toFixed(1)}g`,
+      calories: calories === "待补" ? "热量待补" : calories,
+      sugar: nutrient(foods, "sugar").value,
+      salt: nutrient(foods, "salt").value,
       tag: "已记录"
     }
   })
@@ -276,13 +292,21 @@ Page({
       uploadHistory: [], predictionList: [], alerts: []
     }
   },
+  openMonitoring() {
+    const date = this.data.selectedDate
+    wx.navigateTo({url: "/pages/monitoring/index?date=" + (date > chinaDay() ? chinaDay() : date)})
+  },
   onLoad() {
     this.refreshDay()
     this.loadReportHistory()
   },
   onShow() {
     clearTimeout(this.midnightTimer)
+    const resume = this.refreshCalendarOnShow && this.data.todayText === chinaDay()
+    this.refreshCalendarOnShow = false
     this.checkDay()
+    // Other pages can change calendar marks. Reloading the diary would discard edits.
+    if (resume) return this.loadCalendarMarks(this.data.showCalendarModal && this.calendarMonth || this.data.selectedDate)
   },
   checkDay() {
     if (this.data.todayText !== chinaDay()) {
@@ -290,12 +314,20 @@ Page({
         this.midnightTimer = setTimeout(() => this.checkDay(), 500)
         return
       }
-      this.refreshDay()
+      if (this.noteDirty || this.data.isSavingNote) {
+        // Keep the draft attached to its original record across Beijing midnight.
+        todayText = chinaDay()
+        this.setData({ todayText, calendarLunar: getCalendarMeta(this.data.selectedDate).lunar })
+        this.loadCalendarMarks(this.data.selectedDate)
+      } else {
+        this.refreshDay()
+      }
     }
     const delay = 86400000 - (Date.now() + 8 * 3600000) % 86400000
     this.midnightTimer = setTimeout(() => this.checkDay(), delay + 100)
   },
   onHide() {
+    this.refreshCalendarOnShow = true
     clearTimeout(this.midnightTimer)
   },
   refreshDay() {
@@ -349,9 +381,9 @@ Page({
   retryRecord() { this.loadDailyRecord(this.data.selectedDate) },
   applyDailyPayload(payload) {
     const record = payload.record || {}
+    if (record.id !== this.data.currentRecordId) this.noteDirty = false
     const vitals = payload.vitals || {}
     this.untouchedDemo = new Set(vitals.demo_fields || [])
-    const nutrition = payload.nutrition || {}
     const tasks = payload.tasks || []
     const alerts = payload.alerts || []
     const date = record.record_date || this.data.selectedDate
@@ -367,7 +399,7 @@ Page({
       calendarLunar: meta.lunar || "暂无农历信息",
       completionRate: record.completion_rate || 0,
       taskDirty: false, demoMetrics: !!(vitals.demo_fields || []).length,
-      noteForm: {
+      noteForm: this.noteDirty ? this.data.noteForm : {
         mood: record.mood || "平稳",
         note: record.note || ""
       },
@@ -384,7 +416,8 @@ Page({
         postprandial_glucose: String(vitals.postprandial_glucose || ""),
         weight_kg: String(vitals.weight_kg || "")
       },
-      "records.nutrition": mapNutrition(nutrition),
+      "records.meals": [],
+      "records.nutrition": mapNutrition(),
       "records.tasks": tasks.map((task) => ({
         id: task.id,
         name: task.task_name,
@@ -408,6 +441,7 @@ Page({
     }
   },
   applyNoRecord(date) {
+    this.noteDirty = false
     const meta = getCalendarMeta(date)
     this.setData({
       selectedDate: date,
@@ -420,28 +454,36 @@ Page({
       "records.vitals": mapVitals({}),
       "records.forms": mapForms({}),
       "records.meals": [],
-      "records.nutrition": mapNutrition({}),
+      "records.nutrition": mapNutrition(),
       "records.tasks": [],
       "records.alerts": [{ id: "no-record", title: "暂无记录", content: "这一天还没有记录，历史日期不会自动套用最新待办模板。", riskLevel: "low", isRead: true }]
     })
   },
   loadMeals(recordId) {
     const seq = this.mealSeq = (this.mealSeq || 0) + 1
+    this.setData({ "records.nutrition": [], "records.meals": [], mealStatus: "正在读取饮食记录…" })
     return api.getMeals(recordId).then((response) => {
       if (seq !== this.mealSeq || recordId !== this.data.currentRecordId) return
-      if (response.code !== 0) return
+      if (response.code !== 0 || !Array.isArray(response.data?.meals)) throw new Error("饮食读取失败")
 
       this.setData({
+        mealStatus: "",
         "records.meals": mapMeals(response.data.meals),
-        "records.nutrition": mapNutrition(response.data.summary)
+        "records.nutrition": mapNutrition(response.data.meals)
       })
-    }).catch(() => wx.showToast({ title: "饮食读取失败", icon: "none" }))
+    }).catch(() => {
+      if (seq !== this.mealSeq || recordId !== this.data.currentRecordId) return
+      this.setData({ mealStatus: "饮食读取失败" })
+      wx.showToast({ title: "饮食读取失败", icon: "none" })
+    })
   },
   loadCalendarMarks(date) {
     const month = date.slice(0, 7)
+    if (this.calendarMonth !== month) {
+      this.setData({ monthLabel: month.replace("-", "年") + "月", monthCalendar: calendarGrid(month) })
+    }
     this.calendarMonth = month
     const seq = this.calendarSeq = (this.calendarSeq || 0) + 1
-    this.setData({ monthLabel: month.replace("-", "年") + "月", monthCalendar: calendarGrid(month) })
     return api.getCalendarMarks(month).then(response => {
       if (seq !== this.calendarSeq) return
       if (response.code !== 0) throw new Error(response.message)
@@ -749,9 +791,11 @@ Page({
     }).finally(() => this.setData({ isSavingVitals: false }))
   },
   chooseMood(event) {
+    this.noteDirty = true
     this.setData({ "noteForm.mood": this.data.moodOptions[Number(event.detail.value)] })
   },
   editDailyNote(event) {
+    this.noteDirty = true
     this.setData({ "noteForm.note": event.detail.value })
   },
   saveDailyNote() {
@@ -761,8 +805,12 @@ Page({
       return
     }
     this.setData({ isSavingNote: true })
-    api.updateDailyRecord(this.data.currentRecordId, this.data.noteForm).then((response) => {
+    const recordId = this.data.currentRecordId
+    const submitted = { ...this.data.noteForm }
+    api.updateDailyRecord(recordId, submitted).then((response) => {
       if (response.code !== 0) throw new Error(response.message)
+      const { note, mood } = this.data.noteForm
+      if (recordId === this.data.currentRecordId && note === submitted.note && mood === submitted.mood) this.noteDirty = false
       wx.showToast({ title: "状态与备注已保存", icon: "success" })
     }).catch((error) => wx.showToast({ title: error.message || "保存失败", icon: "none" }))
       .finally(() => this.setData({ isSavingNote: false }))
@@ -808,10 +856,10 @@ Page({
       foods: [{
         name: form.food_name.trim(),
         amount: form.amount.trim(),
-        calories: Number(form.calories || 0),
-        sugar: Number(form.sugar || 0),
-        fat: Number(form.fat || 0),
-        salt: Number(form.salt || 0)
+        ...["calories","fat","sugar","salt","protein_g","carbs_g","fiber_g"].reduce((values,key) => {
+          if (form[key] != null && String(form[key]).trim() !== "") values[key] = Number(form[key])
+          return values
+        },{})
       }, ...(form.otherFoods || [])]
     }
     this.setData({ savingMeal: true })
@@ -842,10 +890,10 @@ Page({
         meal_name: meal.name,
         food_name: food.name || "",
         amount: food.amount || "",
-        calories: String(food.calories || ""),
-        sugar: String(food.sugar || ""),
-        fat: String(food.fat || ""),
-        salt: String(food.salt || "")
+        ...["calories","fat","sugar","salt","protein_g","carbs_g","fiber_g"].reduce((values,key) => {
+          values[key] = food[key] == null ? "" : String(food[key])
+          return values
+        },{})
       }
     })
   },

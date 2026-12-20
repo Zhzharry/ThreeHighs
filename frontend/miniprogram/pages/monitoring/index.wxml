@@ -1,0 +1,193 @@
+<page-meta page-style="{{form ? 'overflow:hidden' : ''}}" />
+<view class="monitor">
+  <view class="cover">
+    <view class="row">
+      <picker mode="date" value="{{date}}" end="{{today}}" bindchange="changeDate" disabled="{{saving}}">
+        <view class="date-trigger">
+          <text class="caption">{{days === 1 ? '测量日期' : '截止日期'}} · 北京时间</text>
+          <view class="date-value">{{date}} <text class="caret">▾</text></view>
+        </view>
+      </picker>
+      <view class="total" wx:if="{{!loading && !error}}">
+        <text class="total-number">{{count}}</text> 条记录
+      </view>
+    </view>
+    <view class="segments">
+      <button wx:for="{{ranges}}" wx:key="*this" class="segment {{days === item ? 'current' : ''}}"
+        data-days="{{item}}" bindtap="changeDays">{{item === 1 ? '单日' : item + ' 天'}}</button>
+    </view>
+  </view>
+
+  <view class="body">
+    <view wx:if="{{loading}}" class="panel blank">正在读取测量记录…</view>
+    <view wx:elif="{{error}}" class="panel blank">
+      <view class="warning">{{error}}</view>
+      <button class="soft" bindtap="load">重新加载</button>
+    </view>
+    <view wx:elif="{{!count}}" class="panel blank">
+      <view class="heading">这段时间还没有测量记录</view>
+      <view>可以更换日期，或记录一次血压、血糖或血脂。</view>
+    </view>
+    <block wx:else>
+      <view class="row scope">
+        <text>{{days === 1 ? date : start + ' 至 ' + date}}</text>
+        <picker range="{{filters}}" range-key="label" value="{{filterIndex}}" bindchange="changeFilter">
+          <view class="filter">{{filters[filterIndex].label}} ▾</view>
+        </picker>
+      </view>
+      <view wx:if="{{!filteredCount}}" class="panel blank">
+        <view class="heading">该场景暂无记录</view>
+        <view>试试全部场景，或添加一次测量。</view>
+      </view>
+      <block wx:else>
+        <view class="panel">
+          <view class="row">
+            <text class="heading">指标趋势</text>
+            <text class="hint">按场景分别统计</text>
+          </view>
+          <view class="options">
+            <button wx:for="{{metricOptions}}" wx:key="key" data-key="{{item.key}}" bindtap="changeMetric"
+              class="choice {{item.available ? '' : 'faded'}} {{metric.key === item.key ? 'chosen' : ''}}">{{item.short}}</button>
+          </view>
+          <view class="metric-name">{{metric.label || metric.short}} · {{metric.unit}}</view>
+          <block wx:if="{{chart.selected}}">
+            <view wx:if="{{chart.summaries.length > 1}}" class="summary">
+              <view class="hint">点选场景查看趋势</view>
+              <view class="table-line table-head">
+                <text>场景</text><text>次数</text><text>平均</text><text>最新</text>
+              </view>
+              <view wx:for="{{chart.summaries}}" wx:key="context" data-key="{{item.context}}" bindtap="focusScene"
+                class="table-line {{chart.selected.context === item.context ? 'highlight' : ''}}">
+                <text>{{item.scene}}</text><text>{{item.count}}</text><text>{{item.avg}}</text><text>{{item.latest}}</text>
+              </view>
+            </view>
+            <view class="row latest">
+              <view>
+                <view class="hint">{{chart.selected.scene}} · 最新</view>
+                <view class="reading">{{chart.selected.latest}}</view>
+              </view>
+              <view class="right">
+                <view>{{chart.selected.date}} {{chart.selected.time}}</view>
+                <view class="hint">{{chart.selected.count}} 次 · 平均 {{chart.selected.avg}}</view>
+              </view>
+            </view>
+            <view class="row bounds">
+              <text>最低 {{chart.selected.min}}</text><text>最高 {{chart.selected.max}}</text>
+            </view>
+            <view class="plot">
+              <view class="sample" wx:for="{{chart.points}}" wx:key="index">
+                <text class="point-value">{{item.value}}</text>
+                <view class="column" style="height:{{item.height}}rpx"></view>
+                <text>{{item.day}}</text><text>{{item.time}}</text>
+              </view>
+            </view>
+            <view class="row chart-tools" wx:if="{{chart.hasOlder || chart.offset}}">
+              <button class="link" disabled="{{!chart.hasOlder}}" data-step="1" bindtap="moveChart">‹ 更早</button>
+              <text class="hint">按测量顺序排列</text>
+              <button class="link" disabled="{{!chart.offset}}" data-step="-1" bindtap="moveChart">较新 ›</button>
+            </view>
+          </block>
+          <view wx:else class="blank">该指标暂无读数</view>
+        </view>
+        <view class="panel" wx:if="{{pair}}">
+          <view class="row">
+            <text class="heading">运动前后 · {{metric.short}}</text>
+            <text class="hint">{{pair.date}}</text>
+          </view>
+          <view class="comparison">
+            <view><text>运动前 {{pair.from}}</text><view>{{pair.before}}</view></view>
+            <view><text>运动后 {{pair.to}}</text><view>{{pair.after}}</view></view>
+            <view><text>后减前</text><view>{{pair.diff}}</view></view>
+          </view>
+          <view class="hint">单位 {{metric.unit}}。仅列最近一天前后各一次、时间顺序明确的读数，未关联具体训练。</view>
+        </view>
+        <view class="row history-head">
+          <text class="heading">测量记录 · {{historyCount}}</text>
+          <button wx:if="{{flagged}}" class="flag-toggle {{flaggedOnly ? 'flag-on' : ''}}" bindtap="toggleFlags">
+            {{flaggedOnly ? '显示全部' : '只看有标记'}} · {{flaggedOnly ? filteredCount : flagged}}
+          </button>
+        </view>
+        <view class="panel record" wx:for="{{history}}" wx:key="index">
+          <view class="row">
+            <text class="stamp">{{item.date}} {{item.time}}</text>
+            <text class="scene">{{item.scene}}</text>
+          </view>
+          <view class="readings">
+            <view class="measure" wx:for="{{item.readings}}" wx:for-item="m" wx:key="label">
+              <view class="hint">{{m.label}}</view>
+              <text class="number">{{m.value}}</text> <text class="hint">{{m.unit}}</text>
+            </view>
+          </view>
+          <view class="flag" wx:for="{{item.flags}}" wx:for-item="flag" wx:key="*this">{{flag}}</view>
+          <view class="note" wx:if="{{item.note}}">{{item.note}}</view>
+          <view class="row foot">
+            <text class="hint">{{item.source}}{{item.editable ? '' : ' · 只读'}}</text>
+            <view class="actions" wx:if="{{item.editable}}">
+              <button class="link" data-index="{{item.index}}" bindtap="openForm" disabled="{{saving}}">编辑</button>
+              <button class="link danger" data-index="{{item.index}}" bindtap="remove" disabled="{{saving}}">删除</button>
+            </view>
+          </view>
+        </view>
+        <button class="soft" wx:if="{{history.length < historyCount}}" bindtap="moreHistory">查看更多记录</button>
+        <view class="hint disclaimer">标记来自记录数据，趋势仅供回顾，不作诊断。</view>
+      </block>
+    </block>
+  </view>
+  <view class="dock" wx:if="{{!form && !error && !loading}}">
+    <button class="primary" bindtap="openForm" disabled="{{saving}}">＋ 记录一次测量</button>
+  </view>
+</view>
+
+<view class="editor" wx:if="{{form}}">
+  <view class="row editor-top">
+    <text class="heading">{{editing ? '编辑测量' : '新增测量'}}</text>
+    <button class="link" bindtap="cancelForm" disabled="{{saving}}">取消</button>
+  </view>
+  <scroll-view scroll-y class="form-scroll">
+    <view class="form-body">
+      <view class="panel">
+        <view class="row">
+          <picker mode="date" class="date-field" value="{{form.date}}" end="{{today}}" data-key="date" bindchange="editField">
+            <view class="hint">日期 · 北京时间</view>
+            <view class="input-box">{{form.date}} ▾</view>
+          </picker>
+          <view class="time-field">
+            <view class="row hint">测量时间<text wx:if="{{form.time}}" class="clear" bindtap="clearTime">清空</text></view>
+            <picker mode="time" value="{{form.time || '00:00'}}" data-key="time" bindchange="editField">
+              <view class="input-box">{{form.time || '未注明'}} ▾</view>
+            </picker>
+          </view>
+        </view>
+        <view class="subhead">测量场景</view>
+        <view class="options">
+          <button wx:for="{{contexts}}" wx:key="key" class="choice {{form.context === item.key ? 'chosen' : ''}}"
+            data-key="context" data-scene="{{item.key}}" bindtap="editField">{{item.label}}</button>
+        </view>
+      </view>
+      <view class="panel">
+        <view class="heading">测量值</view>
+        <view class="hint">只填本次测量的项目。不同场景请分次记录。</view>
+        <view class="fields">
+          <block wx:for="{{metrics}}" wx:key="key">
+            <view class="subhead lipid" wx:if="{{item.key === 'tc'}}">血脂四项</view>
+            <view class="field">
+              <view class="field-name">{{item.label || item.short}}</view>
+              <view class="input-box row">
+                <input type="{{item.integer ? 'number' : 'digit'}}" placeholder="{{item.label ? item.short : '选填'}}"
+                  value="{{form[item.key]}}" data-key="{{item.key}}" bindinput="editField" disabled="{{saving}}" cursor-spacing="100" />
+                <text class="hint">{{item.unit}}</text>
+              </view>
+            </view>
+          </block>
+        </view>
+        <view class="subhead">备注</view>
+        <textarea class="memo" placeholder="选填，最多 500 字" value="{{form.note}}" maxlength="500"
+          data-key="note" bindinput="editField" disabled="{{saving}}" cursor-spacing="100" />
+      </view>
+    </view>
+  </scroll-view>
+  <view class="save-area">
+    <view class="warning" wx:if="{{formError}}">{{formError}}</view>
+    <button class="primary" bindtap="save" loading="{{saving}}" disabled="{{saving}}">{{saving ? '保存中' : '保存测量'}}</button>
+  </view>
+</view>

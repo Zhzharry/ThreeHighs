@@ -8,9 +8,9 @@ import subprocess
 
 root = Path(__file__).resolve().parents[1]
 os.chdir(root)
-target = Path("dist/ThreeHighs-V1.0.zip")
+target = Path("dist/ThreeHighs-V1.1.zip")
 target.parent.mkdir(exist_ok=True)
-prefix = "ThreeHighs-V1.0/"
+prefix = "ThreeHighs-V1.1/"
 names = subprocess.check_output(["git","ls-files","-co","-z","--exclude-standard"]).decode().split("\0")
 files = []
 for name in sorted(set(names)):
@@ -32,14 +32,14 @@ with ZipFile(target,"w",compression=ZIP_DEFLATED,compresslevel=7) as z:
         z.write(file,prefix+file)
 with ZipFile(target) as z:
     assert z.testzip() is None
-    index = z.read(prefix+"docs/软著/取材核对表.md").decode().replace("\r\n","\n")
+    index = z.read(prefix+"docs/软著/取材核对表V1.1.md").decode().replace("\r\n","\n")
     sources = re.findall(r"^\|([^|]+)\|\d+\|[^|]+\|([a-f0-9]{64})\|$", index,re.M)
     assert len(sources) == int(re.search(r'选取 (\d+) 个文件', index)[1])
     for name,digest in sources:
         assert sha256(z.read(prefix+name)).hexdigest() == digest,name
     for pdf in ("软件设计说明书","源程序鉴别材料"):
-        assert sha256(z.read(prefix+"output/pdf/"+pdf+".pdf")).hexdigest() in index
-    for file in ("project.config.json","README.md","project_optimization/FINAL_REPORT.md",
+        assert sha256(z.read(prefix+"output/pdf/V1.1/"+pdf+".pdf")).hexdigest() in index
+    for file in ("project.config.json","README.md","project_optimization/v11/FINAL_REPORT.md",
                  "backend/run.py","frontend/miniprogram/app.js","docker-compose.yml"):
         assert prefix+file in z.namelist()
 print("PASS",len(files),"files,",len(sources),"indexed source files, both PDFs verified")

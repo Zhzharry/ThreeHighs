@@ -60,8 +60,15 @@ from .reports.resources import (
     ReportUploadResource,
 )
 
+from .fitness.resources import register as register_fitness
+from .fitness.training import register as register_training
+from .monitoring.resources import register as register_monitoring
+
 api_bp = Blueprint("api", __name__, url_prefix="/api/v1")
 api = Api(api_bp)
+register_fitness(api)
+register_training(api)
+register_monitoring(api)
 
 api.add_resource(HealthResource, "/health")
 

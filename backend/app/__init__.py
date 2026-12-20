@@ -121,6 +121,8 @@ def create_app(config_class=Config):
             if token_version is not None and int(token_version) != int(user.token_version or 1):
                 return {"code": 40103, "message": "登录凭证已失效，请重新登录", "data": None}, 401
             health_paths = (
+                "/api/v1/fitness",
+                "/api/v1/monitoring",
                 "/api/v1/daily-records",
                 "/api/v1/daily-tasks",
                 "/api/v1/daily-task-templates",

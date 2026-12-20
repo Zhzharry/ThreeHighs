@@ -6,6 +6,12 @@ const CATEGORY_LABELS = {
   settings: "提醒设置",
   consent: "授权记录",
   daily_records: "每日记录",
+  body_measurements: "身体测量",
+  energy_logs: "能量记录",
+  weight_goals: "体重目标",
+  workouts: "训练记录",
+  workout_plans: "训练计划",
+  health_readings: "三高测量",
   vital_records: "健康指标",
   meal_records: "饮食记录",
   task_templates: "待办模板",
@@ -16,6 +22,29 @@ const CATEGORY_LABELS = {
   report_indicators: "报告指标",
   ai_conversations: "AI会话",
   ai_messages: "AI消息"
+}
+
+function categoriesFor(payload) {
+  const keys = Object.keys(payload ? payload.data : CATEGORY_LABELS)
+  return keys.map(key => ({
+    key,
+    label: Object.prototype.hasOwnProperty.call(CATEGORY_LABELS, key) ? CATEGORY_LABELS[key] : key,
+    count: payload && Number.isInteger(payload.counts[key]) ? payload.counts[key] : "-"
+  }))
+}
+
+async function clearFitnessStorage() {
+  const fitness = getCurrentPages().find(page => page.route === "pages/fitness/index")
+  if (fitness) {
+    // The live editor must cancel pending saves before removing its storage.
+    if (await fitness.clearLocalFitness() === false) throw new Error()
+    return
+  }
+  const response = await api.getMineProfile()
+  const id = response.code === 0 && response.data && response.data.user && response.data.user.id
+  if (!/^[1-9]\d*$/.test(String(id))) throw new Error()
+  const key = "fitness:v1:" + (api.getRuntimeConfig ? api.getRuntimeConfig().apiBaseUrl + ":" : "") + id
+  wx.removeStorageSync(key)
 }
 
 function displayTime(value) {
@@ -30,15 +59,23 @@ function displayTime(value) {
 Page({
   data: {
     isExporting: false,
+    previewReady: false,
+    isClearing: false,
     isWithdrawing: false,
     status: "查询中", statusError: false,
     consentComplete: false,
     consentUpdatedAt: "",
     lastExportAt: "",
-    categories: Object.keys(CATEGORY_LABELS).map((key) => ({ key, label: CATEGORY_LABELS[key], count: "-" }))
+    categories: categoriesFor()
   },
   onLoad(options = {}) {
     this.fromConsent = options.from === "consent"
+  },
+  onHide() {
+    this.cancelExport()
+  },
+  onUnload() {
+    this.request = this.exportRequest = this.exportJSON = null
   },
   reauthorize() {
     if (this.fromConsent) wx.navigateBack()
@@ -61,17 +98,18 @@ Page({
     })
   },
   withdrawConsent() {
-    if (!this.data.consentComplete || this.data.isWithdrawing || this.data.isExporting) return
+    if (!this.data.consentComplete || this.data.isWithdrawing || this.data.isExporting || this.data.isClearing) return
     wx.showModal({
       title: "撤回健康数据授权",
-      content: "撤回后，每日记录、健康趋势、体检报告和AI健康上下文将立即停用；账号资料、协议查看与个人数据导出仍可使用。你可以稍后重新授权。",
+      content: "撤回后将暂停每日记录、运动与体测、三高监测、趋势、报告及 AI 健康上下文。已有记录和本机草稿、收藏会保留。仍可导出副本或单独清除本机运动数据。",
       confirmText: "确认撤回",
       confirmColor: "#b91c1c",
       success: ({ confirm }) => { if (confirm) this.withdrawConsentConfirmed() }
     })
   },
   withdrawConsentConfirmed() {
-    if (this.data.isWithdrawing || this.data.isExporting || !this.data.consentComplete) return Promise.resolve()
+    if (this.data.isWithdrawing || this.data.isExporting || this.data.isClearing || !this.data.consentComplete) return Promise.resolve()
+    this.cancelExport()
     this.request = null
     this.setData({ isWithdrawing: true })
     return api.withdrawHealthConsent().then((response) => {
@@ -82,27 +120,67 @@ Page({
     }).catch((error) => wx.showToast({ title: error.message || "撤回失败", icon: "none" }))
       .finally(() => this.setData({ isWithdrawing: false }))
   },
+  async clearLocalFitness() {
+    if (this.data.isClearing || this.data.isWithdrawing || this.data.isExporting) return
+    this.setData({ isClearing: true })
+    try {
+      const confirmed = await new Promise((resolve, reject) => wx.showModal({
+        title: "清除本机运动数据？",
+        content: "当前账号在本机的训练草稿和动作收藏将被清除，无法恢复。已保存到服务器的记录不受影响。",
+        confirmText: "确认清除", confirmColor: "#b91c1c",
+        success: result => resolve(result.confirm), fail: reject
+      }))
+      if (!confirmed) return
+      await clearFitnessStorage()
+      wx.showToast({ title: "本机运动数据已清除", icon: "success" })
+    } catch (_) {
+      wx.showToast({ title: "清除失败，请重试", icon: "none" })
+    } finally {
+      this.setData({ isClearing: false })
+    }
+  },
+  cancelExport() {
+    this.exportRequest = this.exportJSON = null
+    if (this.data.previewReady) {
+      this.setData({ previewReady: false, lastExportAt: "", categories: categoriesFor() })
+    }
+  },
   async exportData() {
-    if (this.data.isExporting || this.data.isWithdrawing) return
+    if (this.data.isExporting || this.data.isWithdrawing || this.data.isClearing || this.data.previewReady) return
     if (!wx.canIUse("shareFileMessage")) {
       wx.showModal({ title: "暂不支持分享文件", content: "请更新微信后再导出数据副本。", showCancel: false })
       return
     }
     this.setData({ isExporting: true })
-    const fs = wx.getFileSystemManager()
-    const filePath = wx.env.USER_DATA_PATH + "/three-high-data-" + Date.now() + ".json"
+    const token = this.exportRequest = {}
     try {
       const response = await api.exportMyData()
-      if (response.code !== 0) throw new Error()
+      if (token !== this.exportRequest) return
       const payload = response.data
-      const categories = Object.keys(CATEGORY_LABELS).map(key => ({
-        key, label: CATEGORY_LABELS[key], count: payload.counts[key] || 0
-      }))
+      if (response.code !== 0 || !payload || !payload.data || !payload.counts) throw new Error()
+      const categories = categoriesFor(payload)
+      // Only the summary crosses the view bridge. Share this exact snapshot once.
+      this.exportJSON = JSON.stringify(payload, null, 2)
+      this.setData({ categories, lastExportAt: displayTime(payload.generated_at), previewReady: true })
+      wx.pageScrollTo({ scrollTop: 0, duration: 0 })
+    } catch (_) {
+      if (token === this.exportRequest) wx.showToast({ title: "生成失败，请重试", icon: "none" })
+    } finally {
+      this.setData({ isExporting: false })
+    }
+  },
+  async shareData() {
+    if (!this.data.previewReady || !this.exportJSON || this.data.isExporting || this.data.isWithdrawing || this.data.isClearing) return
+    const token = this.exportRequest
+    const fs = wx.getFileSystemManager()
+    const filePath = wx.env.USER_DATA_PATH + "/three-high-data-" + Date.now() + ".json"
+    this.setData({ isExporting: true })
+    try {
       await new Promise((resolve, reject) => fs.writeFile({
-        filePath, data: JSON.stringify(payload, null, 2), encoding: "utf8",
+        filePath, data: this.exportJSON, encoding: "utf8",
         success: resolve, fail: reject
       }))
-      this.setData({ categories, lastExportAt: displayTime(payload.generated_at) })
+      if (token !== this.exportRequest) return
       await new Promise((resolve, reject) => wx.shareFileMessage({
         filePath, fileName: "三高健康管理-个人数据副本.json", success: resolve, fail: reject
       }))
@@ -111,6 +189,7 @@ Page({
       wx.showToast({ title: cancelled ? "已取消分享" : "导出失败，请稍后重试", icon: "none" })
     } finally {
       fs.unlink({ filePath, fail: () => {} })
+      this.cancelExport()
       this.setData({ isExporting: false })
     }
   }

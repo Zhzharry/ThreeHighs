@@ -1,6 +1,8 @@
 {
   "pages": [
     "pages/daily/index",
+    "pages/fitness/index",
+    "pages/monitoring/index",
     "pages/ai/index",
     "pages/mine/index",
     "pages/consent/index",
@@ -23,6 +25,10 @@
       {
         "pagePath": "pages/daily/index",
         "text": "每日记录"
+      },
+      {
+        "pagePath": "pages/fitness/index",
+        "text": "运动"
       },
       {
         "pagePath": "pages/ai/index",
