@@ -1,7 +1,7 @@
 // Only a port can be selected. Never accept an arbitrary API host or share tokens across ports.
 const requestedPort = new URLSearchParams(location.search).get("apiPort")
 const apiPort = /^[1-9]\d{0,4}$/.test(requestedPort) && Number(requestedPort) <= 65535
-  ? Number(requestedPort) : (location.port === '18088' ? 15000 : 5000)
+  ? Number(requestedPort) : (location.port === '18088' ? 15000 : location.port === '18013' ? 18013 : 5000)
 const API_BASE_URL = `http://127.0.0.1:${apiPort}/api/v1`
 for (const link of document.querySelectorAll("[data-preview-link]")) {
   link.search = "?apiPort=" + apiPort

@@ -14,6 +14,7 @@ from app.extensions import db
 from app.models import DailyRecord, MedicalReport, ReportIndicator, User, VitalRecord
 from app.models.monitoring import HealthReading
 from app.services import demo_store
+from app.services.health_rules import deviations, vital_signals
 from app.services.forecast import LIMITS, _legacy_defaults
 from app.services.report_indicators import LABELS
 
@@ -104,6 +105,9 @@ def _entry(key, source, day, clock, context, note=None, **values):
         flags.append("血压仅记录一项")
     if values.get("glucose") is not None and context not in ("fasting", "postmeal"):
         flags.append("血糖未区分空腹或餐后")
+    if source != "report":
+        signals=vital_signals(dict(values,fasting_glucose=values.get("glucose") if context=="fasting" else None))
+        flags.extend(rule["title"] for rule in signals.values() if rule)
     return {
         "id": key,
         "source": source,
@@ -300,6 +304,7 @@ class MonitoringResource(Resource):
             )
         if context in (None, "lab"):
             entries.extend(_reports(uid, start, end))
+        deviations(entries)
         entries.sort(key=lambda row: (row["date"], row["time"] or ""), reverse=True)
         return success(
             {

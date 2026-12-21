@@ -400,6 +400,16 @@ def test_every_registered_api_endpoint_and_demo_rag(api_client, user_headers, ad
         api_client.get(f"/api/v1/ai/conversations/{conversation_id}/messages", headers=user_headers)
     )
     assert len(messages) == 2
+    path = f"/api/v1/ai/conversations/{conversation_id}/messages"
+    assert api_client.post(path, headers=user_headers, json={
+        "content":"血压", "retrieval_mode":"bad"
+    }).status_code == 400
+    local = ok(api_client.post(path, headers=user_headers, json={
+        "content":"我今天的血压", "retrieval_mode":"relevant", "related_date":today
+    }))
+    assert local["retrieval"]["mode"]=="local_ranked"
+    assert local["assistant_message"]["content"]
+    assert len(ok(api_client.get(path,headers=user_headers)))==4
     ok(api_client.delete(f"/api/v1/ai/conversations/{conversation_id}", headers=user_headers))
 
     profile = ok(api_client.get("/api/v1/me/profile", headers=user_headers))

@@ -310,28 +310,8 @@ class AlertRepository:
     @staticmethod
     def sync_vitals(record, vitals, user_id=1):
         record_date = _date(record["record_date"])
-        systolic = int(vitals.get("systolic_pressure") or 0)
-        diastolic = int(vitals.get("diastolic_pressure") or 0)
-        fasting = float(vitals.get("fasting_glucose") or 0)
-        pressure = f"{systolic or '—'}/{diastolic or '—'}"
-        rules = {
-            "pressure": None
-            if systolic < 130 and diastolic < 85
-            else {
-                "risk_level": "high" if systolic >= 160 or diastolic >= 100 else "medium",
-                "title": "血压偏高" if systolic >= 140 or diastolic >= 90 else "血压需要关注",
-                "description": f"当前血压 {pressure} mmHg，建议低盐饮食并按计划复测。",
-                "content": f"血压 {pressure} mmHg，需要持续关注。",
-            },
-            "glucose": None
-            if fasting < 6.1
-            else {
-                "risk_level": "high" if fasting >= 7.0 else "medium",
-                "title": "空腹血糖偏高",
-                "description": f"空腹血糖 {fasting:g} mmol/L，建议控制精制碳水并保持餐后活动。",
-                "content": f"空腹血糖 {fasting:g} mmol/L，需要持续关注。",
-            },
-        }
+        from app.services.health_rules import vital_signals
+        rules = vital_signals(vitals)
         for alert_type, values in rules.items():
             row = (
                 HealthAlert.query.filter_by(

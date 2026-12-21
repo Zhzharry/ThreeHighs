@@ -9,7 +9,7 @@ from flask_restful import abort
 from app.extensions import db
 from app.services.report_files import ReportError, read_report
 from app.services.report_indicators import extract_indicators, validate_items
-from app.models import MedicalReport, ReportIndicator, User
+from app.models import HealthAlert, MedicalReport, ReportIndicator, User
 
 
 def _now():
@@ -17,7 +17,11 @@ def _now():
 
 
 def _date(value):
-    return value if isinstance(value, date) else datetime.strptime(str(value), "%Y-%m-%d").date()
+    return (
+        value
+        if isinstance(value, date)
+        else datetime.strptime(str(value), "%Y-%m-%d").date()
+    )
 
 
 def _datetime(value):
@@ -30,6 +34,48 @@ def _number(value):
     return float(value) if isinstance(value, Decimal) else value
 
 
+def _sync_report_alert(row):
+    # Rebuild in the same transaction as confirmation, rejection and deletion.
+    HealthAlert.query.filter_by(
+        user_id=row.user_id, source_type="report", source_id=row.id
+    ).delete(synchronize_session=False)
+    if row.status != "completed":
+        return
+    marked = (
+        ReportIndicator.query.filter_by(user_id=row.user_id, report_id=row.id)
+        .filter(ReportIndicator.result_status.in_(("high", "low", "abnormal")))
+        .order_by(ReportIndicator.id)
+        .all()
+    )
+    if not marked:
+        return
+    labels = {"low": "偏低", "high": "偏高", "abnormal": "异常"}
+    parts = [
+        f"{item.indicator_name} {item.value} {item.unit or ''}（{labels[item.result_status]}）"
+        for item in marked[:4]
+    ]
+    text = "、".join(parts)
+    if len(marked) > 4:
+        text += f" 等 {len(marked)} 项"
+    db.session.add(
+        HealthAlert(
+            user_id=row.user_id,
+            record_date=row.report_date,
+            alert_type="report",
+            source_type="report",
+            source_id=row.id,
+            title="体检报告有异常标记",
+            content=text,
+            description=f"{text}。请对照原报告，与医生核实。",
+            risk_level="high"
+            if any(item.risk_level == "high" for item in marked)
+            else "medium",
+            created_at=_now(),
+            is_read=False,
+        )
+    )
+
+
 class ReportRepository:
     @staticmethod
     def detail(row):
@@ -40,6 +86,7 @@ class ReportRepository:
             "report_date": row.report_date.isoformat(),
             "status": row.status,
             "progress": row.progress,
+            "extraction_notes": row.extraction_notes or [],
             "confidence": _number(row.confidence),
             "summary": row.summary or "",
             "created_at": row.uploaded_at.isoformat(),
@@ -47,7 +94,9 @@ class ReportRepository:
 
     @staticmethod
     def get(report_id, user_id=1):
-        return MedicalReport.query.filter_by(id=report_id, user_id=user_id).one_or_none()
+        return MedicalReport.query.filter_by(
+            id=report_id, user_id=user_id
+        ).one_or_none()
 
     @classmethod
     def upload(cls, file_name, file_type, source, report_date, file_url, user_id=1):
@@ -94,6 +143,7 @@ class ReportRepository:
             ("uploaded", "failed"),
             status="recognizing",
             progress=10,
+            extraction_notes=None,
             confidence=None,
             summary="正在读取报告",
         )
@@ -102,7 +152,20 @@ class ReportRepository:
         file_url, file_type = row.file_url, row.file_type
         db.session.commit()
         try:
-            text, confidence = read_report(file_url, file_type)
+
+            def on_page(completed, total):
+                active = cls._claim(
+                    report_id,
+                    user_id,
+                    ("recognizing",),
+                    progress=10 + int(60 * completed / total),
+                    summary=f"已处理 {completed}/{total} 页，正在读取下一页",
+                )
+                if not active:
+                    raise ReportError("识别已终止")
+                db.session.commit()
+
+            text, confidence, notes = read_report(file_url, file_type, on_page=on_page)
             row = cls._claim(
                 report_id,
                 user_id,
@@ -122,6 +185,7 @@ class ReportRepository:
                 status="review_pending",
                 progress=100,
                 confidence=confidence,
+                extraction_notes=notes,
                 summary=f"已提取 {len(items)} 项，请对照原报告核对数值、单位和异常标记",
             )
             if not row:
@@ -133,7 +197,9 @@ class ReportRepository:
             if isinstance(error, ReportError):
                 message = str(error)
             else:
-                current_app.logger.warning("Report recognition failed (%s)", type(error).__name__)
+                current_app.logger.warning(
+                    "Report recognition failed (%s)", type(error).__name__
+                )
                 message = "本地识别失败，请重试或手动录入"
             row = cls._claim(
                 report_id,
@@ -158,7 +224,9 @@ class ReportRepository:
             "report_id": row.id,
             "status": row.status,
             "progress": row.progress,
-            "message": row.summary or ("等待开始识别" if row.status == "uploaded" else row.status),
+            "extraction_notes": row.extraction_notes or [],
+            "message": row.summary
+            or ("等待开始识别" if row.status == "uploaded" else row.status),
         }
 
     @classmethod
@@ -226,7 +294,9 @@ class ReportRepository:
                     value=str(item["value"]),
                     unit=item.get("unit"),
                     reference_range=item.get("reference_range"),
-                    result_status=item.get("result_status", item.get("status", "normal")),
+                    result_status=item.get(
+                        "result_status", item.get("status", "normal")
+                    ),
                     risk_level=item.get("risk_level", "low"),
                     created_at=now,
                 )
@@ -268,10 +338,16 @@ class ReportRepository:
         )
         if not row:
             return row
-        indicators = ReportIndicator.query.filter_by(report_id=report_id, user_id=user_id)
-        if not indicators.first() or indicators.filter_by(result_status="unknown").first():
+        indicators = ReportIndicator.query.filter_by(
+            report_id=report_id, user_id=user_id
+        )
+        if (
+            not indicators.first()
+            or indicators.filter_by(result_status="unknown").first()
+        ):
             db.session.rollback()
             return False
+        _sync_report_alert(row)
         db.session.commit()
         return cls.detail(row)
 
@@ -285,6 +361,9 @@ class ReportRepository:
         if not row:
             return None
         result = {"file_url": row.file_url}
+        HealthAlert.query.filter_by(
+            user_id=user_id, source_type="report", source_id=row.id
+        ).delete()
         ReportIndicator.query.filter_by(report_id=report_id, user_id=user_id).delete()
         db.session.delete(row)
         db.session.commit()
@@ -292,7 +371,9 @@ class ReportRepository:
 
     @classmethod
     def review(cls, report_id, payload, commit=True):
-        row = MedicalReport.query.filter_by(id=report_id).with_for_update().one_or_none()
+        row = (
+            MedicalReport.query.filter_by(id=report_id).with_for_update().one_or_none()
+        )
         if not row:
             return None
         if row.status != "review_pending":
@@ -304,11 +385,15 @@ class ReportRepository:
                 abort(400, code=40001, message=str(exc), data=None)
             cls.replace_indicators(row.id, items, row.user_id, commit=False)
             row.confidence = None
-        if not ReportIndicator.query.filter_by(report_id=row.id, user_id=row.user_id).first():
+        if not ReportIndicator.query.filter_by(
+            report_id=row.id, user_id=row.user_id
+        ).first():
             abort(409, code=40901, message="尚无可审核的指标", data=None)
         if (
-            payload.get("status") == "completed"
-            and ReportIndicator.query.filter_by(report_id=row.id, result_status="unknown").first()
+            payload.get("status", "completed") == "completed"
+            and ReportIndicator.query.filter_by(
+                report_id=row.id, result_status="unknown"
+            ).first()
         ):
             abort(409, code=40901, message="请先核对未判定的指标", data=None)
         row.status = payload.get("status", "completed")
@@ -317,10 +402,13 @@ class ReportRepository:
         row.reviewed_at = _now()
         row.summary = (
             row.review_note
-            or {"completed": "报告已复核", "rejected": "请修正指标", "review_pending": "等待复核"}[
-                row.status
-            ]
+            or {
+                "completed": "报告已复核",
+                "rejected": "请修正指标",
+                "review_pending": "等待复核",
+            }[row.status]
         )
+        _sync_report_alert(row)
         if commit:
             db.session.commit()
         return {
@@ -356,7 +444,9 @@ class ReportRepository:
 
     @staticmethod
     def admin_list(page, page_size, status=None):
-        q = db.session.query(MedicalReport, User).join(User, User.id == MedicalReport.user_id)
+        q = db.session.query(MedicalReport, User).join(
+            User, User.id == MedicalReport.user_id
+        )
         if status:
             q = q.filter(MedicalReport.status == status)
         total = q.count()
@@ -410,7 +500,8 @@ def bootstrap_report_data(store):
                 progress=s.get("progress", 0),
                 summary=s.get("summary", ""),
                 review_note=s.get("review_note", ""),
-                uploaded_at=_datetime(s.get("uploaded_at") or s.get("created_at")) or _now(),
+                uploaded_at=_datetime(s.get("uploaded_at") or s.get("created_at"))
+                or _now(),
                 reviewed_at=_datetime(s.get("reviewed_at")),
             )
         )

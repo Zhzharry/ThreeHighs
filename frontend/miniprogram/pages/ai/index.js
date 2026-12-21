@@ -16,24 +16,30 @@ function messageTime(value) {
 
 const positions = { first: "首条", last: "末条", random: "随机条" }
 const sources = {
+  health_readings:"三高测量", workouts:"训练记录", body_measurements:"体测", meal_records:"饮食记录", nutrition_catalogue:"食物成分表",
   health_profiles: "健康档案", daily_records: "每日记录", vital_records: "血压血糖",
   report_indicators: "报告指标", health_alerts: "健康提醒", food_items: "食物库",
   announcements: "公告", health_knowledge: "健康知识"
 }
 
-function mapMessage(item, hits) {
-  let text = item.content
+function mapMessage(item, hits, mode) {
+  let text = item.content || ""
+  let modeLabel = ""
   if (item.role === "assistant") {
-    if (hits && hits.length) {
-      text = hits.map(hit => (positions[hit.position] || "资料") + " · " +
-        (sources[hit.source] || hit.source) + "\n" + hit.content).join("\n\n")
+    const ranked = mode === "local_ranked" || (!mode && /^1\. (?:relevant|ranked|rank_\d+) \| /m.test(text))
+    if (ranked) modeLabel = "本地资料 · 按相关性排序"
+    else if (mode === "no_llm_first_last_random") modeLabel = "旧版资料摘录"
+    if (Array.isArray(hits) && hits.length) {
+      text = hits.map((hit, i) => {
+        const label = ranked ? `相关资料 ${i + 1}` : positions[hit.position] || "资料"
+        return `${label} · ${sources[hit.source] || hit.source || "资料库"}\n${hit.content || ""}`
+      }).join("\n\n")
     } else {
-      // 历史消息只返回拼接的正文。
-      text = text.replace(/^\d+\. (first|last|random) \| (\w+)#[^|\n]*\| /gm,
-        (_, pos, source) => positions[pos] + " · " + (sources[source] || source) + "\n")
+      text = text.replace(/^(\d+)\. (first|last|random|relevant|ranked|rank_\d+) \| (\w+)#[^|\n]*\| /gm,
+        (_, i, pos, source) => `${positions[pos] || "相关资料 " + i} · ${sources[source] || source}\n`)
     }
   }
-  return { id: item.id, role: item.role, time: messageTime(item.created_at), text }
+  return { id: item.id, role: item.role, time: messageTime(item.created_at), text, modeLabel }
 }
 
 function result(response) {
@@ -45,7 +51,7 @@ Page({
   data: {
     currentConversationId: null, isSending: false, isOpening: false,
     currentQuestion: "", draftText: "", messages: [], chatRecords: [],
-    quickQuestions: ["晚饭怎么吃", "血压偏高怎么办", "报告异常怎么看"],
+    quickQuestions: ["今天血压是多少", "报告有哪些异常", "最近的训练容量", "150克米饭热量"],
     riskSummary: [], contextHint: "", historyHint: "", lastId: ""
   },
   onLoad() {
@@ -142,7 +148,7 @@ Page({
     this.setData({ isSending: true, draftText: "", currentQuestion: content, lastId: "msg-wait",
       messages: previous.concat([
         { id: "pending", role: "user", time: "刚刚", text: content },
-        { id: "wait", role: "assistant", time: "刚刚", text: "正在查找演示资料…" }
+        { id: "wait", role: "assistant", time: "刚刚", text: "正在检索相关资料…" }
       ]) })
     try {
       let id = this.data.currentConversationId
@@ -154,8 +160,10 @@ Page({
         if (!id) throw new Error()
         this.setData({ currentConversationId: id })
       }
-      const reply = result(await api.sendAiMessage(id, { content, use_daily_context: true, related_date: date }))
-      const assistant = mapMessage(reply.assistant_message, reply.retrieval && reply.retrieval.items)
+      const reply = result(await api.sendAiMessage(id, {
+        content, use_daily_context: true, related_date: date, retrieval_mode: "relevant"
+      }))
+      const assistant = mapMessage(reply.assistant_message, reply.retrieval?.items, reply.retrieval?.mode || reply.mode)
       this.setData({ messages: previous.concat([mapMessage(reply.user_message), assistant]), lastId: "msg-" + assistant.id })
       this.loadConversations()
     } catch (_) {

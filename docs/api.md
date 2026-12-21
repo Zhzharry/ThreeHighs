@@ -1,6 +1,13 @@
 # 三高健康管理小程序接口文档
 
-## V1.2 实际运行约定
+## V1.3 实际运行约定
+
+- 图片和 PDF 使用本地识别。PDF 至多 30 页，每次最多处理 8 页需要 OCR 的页面。识别、进度、详情均返回字符串数组 `extraction_notes`。详情中的 confidence 为 OCR 文字框识别分的均值，混合报告只计 OCR 页并按页平均，纯文字 PDF 或人工修改后为 null。分数不能用于判断指标是否正确。确认有异常标记的报告会在报告日期生成提醒，删除报告同步清理提醒。
+- 预测采用 AdaptiveVitalForecast 1.3。每项指标独立返回 metrics 中的 status、sample_count、last_date、method、validation_mae。候选方法包括 ewma、last、damped_trend、weekday。误差单位与对应指标相同。按近 30 天实测天数判断，至少需 max(7, days) 天，最后一次实测距今不超过 3 天。数据不足或过期返回空值。监测页面 flags 同时显示测量场景提示、报告原标记及个人历史偏离。
+- 每日 nutrition.insights 与餐食 summary.insights 同为字符串数组。仅在营养素数据齐全时统计该营养素的最大贡献来源及份额，缺项会提示补录。
+- 新版客户端发消息时设置 retrieval_mode 为 relevant，返回 local_ranked，详情见 6.6。旧调用省略此选项时保持兼容。
+
+## V1.2 接口基础
 
 新增 POST /api/v1/nutrition/resolve。餐食新增和修改共用按项估算与手动覆盖，明细含来源快照，七项日汇总附缺失列表。详见[饮食补全接口、示例和复现](饮食智能补全.md)。
 
@@ -18,7 +25,7 @@ V1.1 新增 [16 个运动与监测方法](运动与监测接口.md)，包括 [�
 |趋势|GET /trends/vitals?range=7d 支持 7d、30d、90d，支持 start_date 和 end_date，空日返回空值。GET /predictions/vitals?days=7 支持 1 至 30 天。status、metrics、predictions 与 explanation 描述各项可用性，缺样本时预测数组可为空|
 |报告|POST /reports/upload 使用 multipart/form-data，文件字段 file，来源 source，日期 report_date。上传请求总长最多 10 MiB，非加密 PDF 至多 30 页。POST /reports/{id}/recognize 同步识别，GET /reports/{id}/progress 只读，检查返回的 status，失败也可能是 HTTP 200|
 |报告校对|GET 或 PUT /reports/{id}/indicators。PUT 以 items 整组替换 1 至 100 项。indicator_name、value 必填，status 支持 normal、high、low、abnormal、unknown，缺省为 unknown。待核对项目不可确认。PATCH /reports/{id} 传 action=confirm，完成后禁止重复覆盖，状态冲突返回 409|
-|问答|POST /ai/conversations/{id}/messages 传 content，可选 use_daily_context 与 related_date。固定模式 no_llm_first_last_random，报告只选本人已完成数据。返回摘录与来源，不发出模型请求|
+|问答|POST /ai/conversations/{id}/messages 传 content，可选 use_daily_context 与 related_date。relevant 使用 local_ranked，legacy 使用 no_llm_first_last_random，报告只选本人已完成数据。返回摘录与来源，不发出模型请求|
 |管理|仅管理员凭证可访问 /admin 下的用户、复核、公告与食物库。请求中需明确审核状态，批量操作按登录身份校验|
 |用户副本|GET /me/data-export 提供登录用户个人数据 JSON 副本，独立授权管理页面使用，不含文件路径和访问令牌。没有 PDF 或 Excel 数据导出菜单|
 
@@ -762,8 +769,8 @@ GET /predictions/vitals?days=7
   "code": 0,
   "message": "success",
   "data": {
-    "model_name": "RandomForestRegressor",
-    "model_version": "demo-1.0",
+    "model_name": "AdaptiveVitalForecast",
+    "model_version": "1.3",
     "days": 7,
     "predictions": [
       {
@@ -771,10 +778,10 @@ GET /predictions/vitals?days=7
         "systolic_pressure": 136,
         "diastolic_pressure": 85,
         "fasting_glucose": 6.6,
-        "risk_level": "medium"
+        "risk_level": null
       }
     ],
-    "explanation": "近期空腹血糖略高，晚餐碳水和餐后运动对预测结果影响较大。"
+    "explanation": "按各指标历史滚动验证结果选择预测方法。此处节选第一天。"
   }
 }
 ```
@@ -863,7 +870,7 @@ POST /reports/upload
 POST /reports/{report_id}/recognize
 ```
 
-用途：用户点击“开始识别”后触发。前端显示进度条。
+点击“开始识别”后同步执行，前端可并发轮询进度。成功时仍需校对。
 
 返回：
 
@@ -873,8 +880,10 @@ POST /reports/{report_id}/recognize
   "message": "success",
   "data": {
     "report_id": 601,
-    "status": "recognizing",
-    "progress": 10
+    "status": "review_pending",
+    "progress": 100,
+    "message": "已提取 3 项，请对照原报告核对数值、单位和异常标记",
+    "extraction_notes": ["第 1 页 · 扫描 OCR（原方向）"]
   }
 }
 ```
@@ -1158,48 +1167,25 @@ GET /ai/conversations/{conversation_id}/messages
 POST /ai/conversations/{conversation_id}/messages
 ```
 
-请求体：
+新版客户端请求示例
 
-```json
+~~~json
 {
-  "content": "最近空腹血糖偏高，晚饭应该怎么吃？",
-  "use_daily_context": true,
-  "related_date": "2026-08-18"
+  "content": "150克米饭热量",
+  "retrieval_mode": "relevant",
+  "use_daily_context": false
 }
-```
+~~~
 
-返回：
+结果包含 user_message、assistant_message 和 retrieval。检索对象包含 collection、mode、hit_count、items。每条命中有 position、source、source_id 和 content。
 
-```json
-{
-  "code": 0,
-  "message": "success",
-  "data": {
-    "user_message": {
-      "id": 9001,
-      "role": "user",
-      "content": "最近空腹血糖偏高，晚饭应该怎么吃？"
-    },
-    "assistant_message": {
-      "id": 9002,
-      "role": "assistant",
-      "content": "晚餐主食建议控制在半碗左右，优先选择杂粮、豆制品和深色蔬菜，饭后散步 20-30 分钟。"
-    },
-    "retrieval": {
-      "collection": "health_knowledge",
-      "hit_count": 3
-    }
-  }
-}
-```
+| 选择 | 行为 |
+|---|---|
+| relevant | 本地按中文词组、别名、BM25 与余弦相似度排序，mode 为 local_ranked，最多 3 条。无可靠匹配时返回空命中和提示 |
+| legacy 或省略 | 旧版首条、末条和中间抽样，mode 为 no_llm_first_last_random |
+| 其他值 | HTTP 400 |
 
-说明：
-
-1. `use_daily_context = true` 时，后端会读取当天每日记录、血压血糖、饮食、报告异常。
-2. 当前 demo 未接入真实大模型时，后端使用 `RagDemoService` 从数据库资料中取第一条、最后一条和随机一条，直接拼成助手回复。
-3. 当前 demo 响应的 `retrieval.items` 会返回三条结构化命中结果，字段包含 `position`、`source`、`source_id` 和 `content`。
-4. 正式接入大模型后，后端再使用 Prompt 约束 AI 回复，只给生活方式建议和就医提醒，不替代医生诊断。
-5. 正式检索增强数据来自 Chroma 向量库，例如健康知识、指标参考范围、用户健康记忆。
+use_daily_context 为布尔值，默认 true。关闭时只检索公开内容。个人记录按登录用户隔离，体检报告仅取已确认数据。related_date 采用 YYYY-MM-DD，提问中明确日期优先，支持今天、昨天、最近和历史。问答不会调用外部模型。
 
 ### 6.7 删除 AI 会话
 
@@ -1744,4 +1730,4 @@ PATCH /admin/announcements/batch-publish
 13. `GET /ai/conversations`
 14. `POST /ai/conversations/{conversation_id}/messages`
 
-饮食、趋势预测、报告复核、管理员维护和真实微信登录的普通前后端边界均已实现；预测/OCR/问答的算法内部与真实 AI 服务联调仍由 AI 团队完成。
+本地识别、预测和资料检索由后端完成。外部大模型、MongoDB 和 Chroma 不属于当前运行依赖。

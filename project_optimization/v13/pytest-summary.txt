@@ -1,0 +1,20 @@
+Round 1
+API coverage: 85 / 85 method-path pairs
+490 passed in 56.54s
+
+Round 2
+API coverage: 85 / 85 method-path pairs
+490 passed in 57.23s
+
+Round 3
+API coverage: 85 / 85 method-path pairs
+FAILED tests/test_algorithms_v13.py::test_insights_completeness_and_aggregation
+1 failed, 511 passed in 95.57s (0:01:35)
+
+Round 4
+API coverage: 85 / 85 method-path pairs
+513 passed in 80.74s (0:01:20)
+
+Round 5
+API coverage: 85 / 85 method-path pairs
+516 passed in 87.08s (0:01:27)

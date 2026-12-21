@@ -49,7 +49,7 @@ async function api(path, method = "GET", data, signal) {
     headers["Content-Type"] = "application/json"
     data = JSON.stringify(data)
   }
-  const timeout = AbortSignal.timeout(120000)
+  const timeout = AbortSignal.timeout(path.endsWith("/recognize") ? 240000 : 120000)
   let response
   try {
     response = await fetch(API_BASE_URL + path, {method, headers, body:data, signal:signal ? AbortSignal.any([signal,timeout]) : timeout})
@@ -101,6 +101,11 @@ const metrics = [
 const dateBar = date => `<div class="row date"><input id="date" aria-label="查看日期" type="date" value="${esc(date)}" max="${today()}">
   ${btn("daily","回到今天")}<small>${date === today() ? "今天" : "历史记录"}</small></div>`
 
+function noteList(id,title,...lists) {
+  const notes = [...new Set(lists.filter(Array.isArray).flat().filter(s => typeof s === "string" && s.trim()).map(s=>s.trim()))]
+  return notes.length ? `<div id="${id}" class="algorithm-notes"><b>${title}</b><ul>${notes.map(s=>`<li>${esc(s)}</li>`).join("")}</ul></div>` : ""
+}
+
 async function daily(date = today(), requireRecord = false) {
   let data
   try {
@@ -130,11 +135,31 @@ async function daily(date = today(), requireRecord = false) {
         <form id="vitals" data-id="${record.id}"><div class="fields">
         ${metrics.map(([k,label,min,max,step]) => input(k,label + (step === 1 ? " · mmHg" : " · mmol/L"),vitals?.demo_fields?.includes(k) ? "" : vitals?.[k],
             `type="number" min="${min}" max="${max}" step="${step}" placeholder="未记录"`)).join("")}</div>
-        <small>请填入实测值，示例指标已留空</small>${submit("保存体征")}</form>
+        <small>请填写实测值，未测项目留空。</small>${submit("保存体征")}</form>
       </section>
       ${foodEditor.section(record.id,meals)}
     </div>`)
+  const insights = noteList("nutrition-insights","当日营养建议",data.nutrition?.insights)
+  if (insights) $("#meal-history").insertAdjacentHTML("beforebegin",insights)
   foodEditor.mount($("#meal"),meals)
+}
+
+function forecastResults(result) {
+  const statuses = {ok:"可预测",stale:"测量时间过早",insufficient_data:"样本不足"}
+  const cards = metrics.map(([key,label]) => {
+    const info = result.metrics?.[key]
+    if (!info) return ""
+    const unit = key.endsWith("_pressure") ? "mmHg" : "mmol/L"
+    const method = ({ewma:"指数加权均值", last:"最近一次实测",damped_trend:"阻尼趋势",weekday:"同星期均值"})[info.method] || info.method || (info.status === "ok" && result.model_name)
+    const mae = info.validation_mae
+    const error = Number.isFinite(mae) && mae >= 0 ? esc(mae)+" "+unit : "暂无"
+    return `<article data-metric="${key}"><b>${label}</b> · ${esc(statuses[info.status] || info.status)}
+      <small>有效样本 ${esc(info.sample_count ?? "—")}　最近测量 ${esc(info.last_date || "—")}</small>
+      ${method ? `<div>预测方法　${esc(method)}</div>` : ""}
+      <div>验证平均绝对误差　${error}</div></article>`
+  }).join("")
+  return `<p>${esc(result.explanation)}</p>${table(result.predictions,"暂无预测结果")}
+    ${cards ? `<div class="forecast-metrics">${cards}</div><small>误差来自历史验证，与预测值单位相同。预测仅供参考，不能替代测量。</small>` : ""}`
 }
 
 function table(rows, missing) {
@@ -148,9 +173,13 @@ async function trend(range = "7d") {
   view("trend","趋势与预测",`<p>血压单位为 mmHg，血糖单位为 mmol/L。破折号表示缺少数据。</p>
     <section><div class="row"><h2>实测记录</h2>${[7,30,90].map(n => btn("range",n+" 天",n+"d",range === n+"d" ? "active" : "")).join("")}</div>
       ${table(history?.points,"这段时间暂无测量数据")}</section>
-    <section id="forecast"><h2>未来 7 天预测</h2></section>`)
+    <section id="forecast"><h2>未来 7 天预测</h2><div aria-live="polite">正在读取预测…</div></section>`)
   const prediction = await api("/predictions/vitals?days=7")
-  $("#forecast").insertAdjacentHTML("beforeend",`<p>${esc(prediction?.explanation)}</p>${table(prediction?.predictions,"暂无预测结果") }`)
+    .catch(error => {
+      if ($("#forecast")) $("#forecast div").textContent = "预测读取失败，请重新选择时间范围。"
+      throw error
+    })
+  $("#forecast div").innerHTML = forecastResults(prediction || {})
 }
 
 const states = {uploaded:"已上传",recognizing:"识别中",extracting:"提取中",failed:"识别失败",
@@ -161,6 +190,7 @@ async function reports(page = 1) {
   view("reports","体检报告",`<section><h2>上传报告</h2>
     <form id="upload"><div class="fields">${input("report_date","体检日期",today(),`type=date max="${today()}" required`)}
     <label>图片或 PDF<input type="file" name="file" required accept=".png,.jpg,.jpeg,.webp,.pdf"></label></div>
+    <small>支持图片或非加密 PDF，最多 30 页。上传请求总大小不超过 10 MiB。多页扫描件识别可能需要几分钟。</small>
     ${submit("上传并识别")}</form></section>
     <section><h2>报告历史</h2>${items.map(r => `<div class="row line">
       <small>${esc(r.report_date)}</small><b>${esc(r.file_name)}</b><span>${reportStatus(r.status)}</span>
@@ -168,51 +198,106 @@ async function reports(page = 1) {
     <div class="row">${page > 1 ? btn("page","上一页",page-1) : ""}${total > page*10 ? btn("page","下一页",page+1) : ""}</div></section>`)
 }
 
+function reportEvidence(r) {
+  const text = [r.source_text,r.raw_text,r.original_text,r.source_line,r.raw_line,r.ocr_text]
+    .find(s => typeof s === "string" && s.trim())
+  const source = [r.source,r.ocr_source,r.extraction_method].find(s => typeof s === "string" && s.trim())
+  const page = r.source_page ?? r.page_number
+  if (!text && !source && page == null) return ""
+  return `<div class="report-evidence wide">
+    ${source ? `<b>来源</b> ${esc(source)} ` : ""}${page != null ? "第 "+esc(page)+" 页" : ""}
+    ${text ? `<div><b>识别原文</b> ${esc(text)}</div>` : ""}</div>`
+}
+
 function indicator(r = {}) {
   return `<fieldset class="fields">
+    ${reportEvidence(r)}
     ${input("indicator_name","指标名称",r.indicator_name,"required maxlength=100")}
     ${input("value","结果",r.value,"required maxlength=50")}
     ${input("unit","单位",r.unit,"maxlength=30")}
-    ${input("reference_range","参考范围",r.reference_range,"maxlength=100")}
-    <label>结果标记<select required name="status">${options({"":"请选择",normal:"正常",high:"偏高",low:"偏低",abnormal:"异常"},r.status || r.result_status)}</select></label>
+    <label class="report-range">报告参考区间<input name="reference_range" maxlength="100" value="${esc(r.reference_range)}" placeholder="报告未注明可留空"></label>
+    <label>结果标记<select required name="status">${options({"":"待核对",normal:"正常",high:"偏高",low:"偏低",abnormal:"异常"},r.status || r.result_status)}</select></label>
     <label>风险等级<select required name="risk_level">${options({"":"请选择",low:"低",medium:"中",high:"高"},r.risk_level)}</select></label>
     ${input("indicator_code","指标代码（可选）",r.indicator_code,"maxlength=50")}
     ${btn("remove","移除此项","","danger")}</fieldset>`
 }
 
-async function report(id) {
+async function report(id,notes = []) {
   const r = await api("/reports/" + id)
   const rows = await api(`/reports/${id}/indicators`) || []
   const edit = ["uploaded","failed","review_pending","rejected"].includes(r.status)
+  const pending = rows.some(item => !["normal","high","low","abnormal"].includes(item.status || item.result_status))
   view("reports","报告详情",`<section><div class="row"><h2>${esc(r.file_name)}</h2>${btn("reports","报告列表")}</div>
     <p>${esc(r.report_date)} · ${reportStatus(r.status)}　${esc(r.summary)}</p>
+    ${reportEvidence(r)}
+    ${noteList("extraction-notes","识别说明",r.extraction_notes,notes)}
     <div class="row">${["uploaded","failed"].includes(r.status) ? btn("recognize","重新识别",id) : ""}
     ${btn("report","刷新",id)}${btn("deleteReport","删除报告",id,"danger")}</div></section>
     <section><h2>报告指标</h2>
-      ${!rows.length ? empty(edit ? "暂无识别结果，请对照原报告手动录入。" : "暂无指标") : "<p>请对照原报告逐项核对，修改后先保存再确认。</p>"}
-      <form id="indicators" data-id="${id}"><fieldset id="rows" ${edit ? "" : "disabled"}>
+      ${!rows.length ? empty(edit ? "暂无识别结果，请对照原报告手动录入。" : "暂无指标") : edit ? "<p>请对照原报告核对结果、单位和报告参考区间。未注明的区间请留空。修改后先保存再确认。</p>" : ""}
+      ${pending && edit ? "<aside>仍有指标待核对，请按原报告选择结果标记后保存。</aside>" : ""}
+      <form id="indicators" data-id="${esc(id)}"><fieldset id="rows" ${edit ? "" : "disabled"}>
         ${rows.map(indicator).join("") || (edit ? indicator() : "")}</fieldset>
         ${edit ? `<div class="row">${btn("add","＋ 添加指标")}${submit("保存指标")}</div>` : ""}
       </form>
-      ${rows.length && r.status === "review_pending" ? btn("confirm","确认已保存的指标",id,"primary") : ""}
+      ${rows.length && !pending && r.status === "review_pending" ? btn("confirm","确认已保存的指标",id,"primary") : ""}
     </section>`)
+  return r
 }
 
 async function recognize(id) {
-  notice("文件已上传，正在识别，请稍候…")
+  view("reports","报告识别",`<section><h2>正在读取体检报告</h2>
+    <div id="report-progress" role="status"><progress aria-label="识别进度"></progress>多页扫描件可能需要几分钟，请勿重复上传。</div>
+    ${btn("report","刷新报告详情",id)}${btn("reports","报告列表")}</section>`)
+  const panel = $("#report-progress")
+  const controller = new AbortController()
+  const {signal} = controller
+  let notes = [], timer
+  async function poll() {
+    try {
+      const state = await api(`/reports/${id}/progress`,"GET",undefined,signal)
+      if (signal.aborted || !panel.isConnected) return
+      if (Array.isArray(state.extraction_notes)) notes = state.extraction_notes
+      const pct = Number.isFinite(state.progress) ? Math.max(0,Math.min(100,state.progress)) : null
+      panel.innerHTML = `<progress aria-label="识别进度" max="100" ${pct == null ? "" : 'value="'+pct+'"'}></progress>
+        ${reportStatus(state.status)} ${pct == null ? "" : pct+"%"}　${esc(state.message)}
+        ${noteList("extraction-notes","识别说明",notes)}`
+    } catch {
+      // A progress read must never restart or cancel the recognition request.
+    }
+    if (!signal.aborted && panel.isConnected) timer = setTimeout(poll,2500)
+  }
+  timer = setTimeout(poll,2000)
   let warning = ""
   try {
     const result = await api(`/reports/${id}/recognize`,"POST",{})
+    if (Array.isArray(result?.extraction_notes)) notes = notes.concat(result.extraction_notes)
     if (result?.status === "failed") warning = result.message || "未识别到结果，请手动录入"
   } catch (e) {
     if (!authorized) throw e
-    warning = e.message
+    warning = e.name === "TimeoutError" ? "识别等待超时，请刷新报告状态，无需重复上传。" : e.message
+  } finally {
+    clearTimeout(timer)
+    controller.abort()
   }
-  await report(id)
+  if (!authorized || !panel.isConnected) return
+  const detail = await report(id,notes)
+  if (["review_pending","completed"].includes(detail.status)) warning = ""
   notice(warning, !!warning)
 }
 
-async function ai(id = "") {
+function retrievalInfo(retrieval) {
+  if (!retrieval?.mode) return ""
+  const ranked = retrieval.mode === "local_ranked"
+  const items = Array.isArray(retrieval.items) ? retrieval.items : []
+  return `<div class="retrieval-info" data-mode="${esc(retrieval.mode)}">
+    <b>${ranked ? "按提问相关性排序" : "检索模式"}</b> · ${esc(retrieval.mode)} · ${esc(retrieval.hit_count ?? items.length)} 条
+    ${items.length ? `<details><summary>查看本次检索来源</summary><ol>${items.map(item =>
+      `<li><b>${esc(item.source)}${item.source_id != null ? " #"+esc(item.source_id) : ""}</b> ${esc(item.content)}</li>`
+    ).join("")}</ol></details>` : ""}</div>`
+}
+
+async function ai(id = "",retrieval) {
   const path = "/ai/conversations"
   const {items} = await api(path + "?page=1&page_size=50")
   const messages = id ? await api(`${path}/${id}/messages`) : []
@@ -221,6 +306,7 @@ async function ai(id = "") {
       ${items.map(c => btn("chat",c.title,c.id,String(c.id) === String(id) ? "active history" : "history")).join("") || empty("暂无会话")}</section>
     <section><h2>${id ? "继续对话" : "新对话"}</h2><small>回复仅供参考，不能替代医生诊断。</small>
     <div id="messages">${messages.map(m => `<p class="${m.role === "user" ? "self" : ""}"><b>${m.role === "user" ? "我" : "助手"}</b><br>${esc(m.content)}</p>`).join("")}</div>
+    ${retrievalInfo(retrieval ?? messages.at(-1)?.retrieval)}
     <form id="ask" data-id="${id}"><textarea aria-label="问题" name="content" rows="3" required maxlength="2000" placeholder="输入你的问题"></textarea>
     ${check("context","结合今日记录")}<div class="row">${submit("发送")}${id ? btn("deleteChat","删除会话",id,"danger") : ""}</div></form></section></div>`)
   $("#messages").scrollTop = $("#messages").scrollHeight
@@ -343,8 +429,10 @@ async function save(form) {
       const path = "/ai/conversations"
       const related_date = today()
       if (!id) form.dataset.id = (await api(path,"POST",{title:content.slice(0,50),source:"manual",related_date})).conversation_id
-      await api(`${path}/${form.dataset.id}/messages`,"POST",{content,related_date,use_daily_context:fd.has("context")})
-      return ai(form.dataset.id)
+      const reply = await api(`${path}/${form.dataset.id}/messages`,"POST",{
+        content,related_date,use_daily_context:fd.has("context"),retrieval_mode:"relevant"
+      })
+      return ai(form.dataset.id,reply?.retrieval)
     }
     case "profile":
       if (!data.phone) delete data.phone

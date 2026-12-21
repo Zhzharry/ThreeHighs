@@ -71,3 +71,10 @@ th { position:sticky; top:0; background:#eef6f2 }
   .line span { min-width:65px }
   form > button { justify-self:stretch }
 }
+
+.forecast-metrics {display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,215px),1fr));gap:12px;margin:14px 0}
+.forecast-metrics > *,.extraction-notes,.nutrition-insights,.report-evidence {overflow-wrap:anywhere;background:#eef8f6;padding:12px 14px;border-radius:12px;line-height:1.65}
+.extraction-notes,.nutrition-insights {margin:12px 0}
+#report-progress progress {width:100%;accent-color:#10776e}
+#report-progress {line-height:1.8}
+#indicators input {max-width:100%}

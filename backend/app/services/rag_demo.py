@@ -111,7 +111,13 @@ def _format(row):
 
 
 class RagDemoService:
-    """Select up to three distinct database records without calling an LLM."""
+    """Local question answering and the original three-record demo."""
+
+    @staticmethod
+    def relevant(user_id, content, use_daily_context=True, related_date=None):
+        from app.services.retrieval import ranked_answer
+
+        return ranked_answer(user_id, content, use_daily_context, related_date)
 
     @staticmethod
     def retrieve(user_id, question="", use_daily_context=True):

@@ -210,27 +210,68 @@ function mapMeals(meals = []) {
   })
 }
 
-function mapPredictions(predictions = []) {
-  return predictions.map(item => ({
-    date: shortDate(item.date),
-    bp: (item.systolic_pressure || "—") + "/" + (item.diastolic_pressure || "—"),
-    glucose: item.fasting_glucose || "—",
-    post: item.postprandial_glucose || "—"
+function textList(values) {
+  return Array.isArray(values) ? values.filter(v => typeof v === "string" && v.trim()).map(v => v.trim()) : []
+}
+
+function mapPredictions(predictions) {
+  const value = v => v == null || v === "" ? "—" : String(v)
+  return (Array.isArray(predictions) ? predictions : []).filter(p => p?.date).map(item => ({
+    date: item.date,
+    bp: `${value(item.systolic_pressure)}/${value(item.diastolic_pressure)}`,
+    glucose: value(item.fasting_glucose), post: value(item.postprandial_glucose)
   }))
 }
 
+function predictionMetrics(metrics) {
+  const labels = { systolic_pressure: "收缩压", diastolic_pressure: "舒张压",
+    fasting_glucose: "空腹血糖", postprandial_glucose: "餐后血糖" }
+  const methods = { last: "最近一次实测", damped_trend:"阻尼趋势", weekday:"同星期均值", weighted_mean: "加权均值", ewma: "指数加权均值", linear_trend: "线性趋势",
+    linear_regression: "线性回归", last_value: "最近一次实测", median: "中位数" }
+  return Object.keys(labels).filter(key => metrics?.[key]).map(key => {
+    const metric = metrics[key]
+    const unit = key.endsWith("glucose") ? "mmol/L" : "mmHg"
+    const mae = metric.validation_mae
+    const reason = { stale: "测量时间较早", insufficient_data: "样本不足" }[metric.status]
+    const method = methods[metric.method] || metric.method
+    const detail = [reason || method, metric.sample_count != null && `${metric.sample_count} 天实测`,
+      Number.isFinite(mae) && `验证平均绝对误差 ${mae} ${unit}`].filter(Boolean).join(" · ")
+    return { label: labels[key], detail: detail || "暂无方法说明" }
+  })
+}
+
+const indicatorStates = ["unknown", "normal", "high", "low", "abnormal"]
+const indicatorLabels = ["待核对", "正常", "偏高", "偏低", "异常"]
+
 function mapIndicators(indicators = []) {
-  return indicators.map((item) => ({
-    id: item.id,
-    name: item.indicator_name,
-    indicatorCode: item.indicator_code || "",
-    value: String(item.value),
-    unit: item.unit || "",
-    range: item.reference_range || "",
-    status: item.status || item.result_status || "unknown",
-    riskLevel: item.risk_level || "low",
-    result: ({normal:"正常", high:"偏高", low:"偏低", abnormal:"异常"})[item.status || item.result_status] || "待核对"
-  }))
+  return indicators.map((item, index) => {
+    const statusIndex = Math.max(0, indicatorStates.indexOf(item.status || item.result_status))
+    return {
+      id: item.id ?? index, name: item.indicator_name || "", indicatorCode: item.indicator_code || "",
+      value: item.value == null ? "" : String(item.value), unit: item.unit || "", range: item.reference_range || "",
+      statusIndex, status: indicatorStates[statusIndex], riskLevel: item.risk_level || "low", result: indicatorLabels[statusIndex]
+    }
+  })
+}
+
+function indicatorPatch(items) {
+  return { "records.reports": items, pendingIndicators: items.filter(item => item.status === "unknown").length }
+}
+
+function reportProgress(data) {
+  const patch = {}
+  if (Number.isFinite(data.progress)) {
+    const progress = Math.max(0, Math.min(100, Math.round(data.progress)))
+    patch["records.ocrProgress"] = progress
+    patch["records.ocrProgressStyle"] = `width: ${progress}%;`
+  }
+  if (data.status) {
+    patch["records.selectedReport.status"] = reportLabels[data.status] || data.status
+    patch["records.selectedReport.state"] = data.status
+  }
+  if (data.message || data.summary) patch["records.selectedReport.preview"] = data.message || data.summary
+  if (Array.isArray(data.extraction_notes)) patch["records.extractionNotes"] = textList(data.extraction_notes)
+  return patch
 }
 
 function shortDate(dateText) {
@@ -283,8 +324,8 @@ function initialDailyData() {
     trendPoints: [],
     reportEditMode: false,
     isSavingReport: false,
-    reportStatusOptions: ["正常", "偏高", "偏低", "异常"],
-    reportStatusValues: ["normal", "high", "low", "abnormal"],
+    reportStatusOptions: indicatorLabels, pendingIndicators: 0, loadingReport: false,
+    uploadingReport: false, reportError: "", canPreviewReport: false,
     currentReportDetail: null,
     isBackendConnected: false,
     selectedDate: todayText,
@@ -335,7 +376,7 @@ function initialDailyData() {
         confidence: "待计算",
         preview: "点击上传框选择报告图片或直接拍照"
       },
-      uploadHistory: [], predictionList: [], alerts: []
+      uploadHistory: [], predictionList: [], predictionMetrics: [], nutritionInsights: [], extractionNotes: [], alerts: []
     }
   }
 }
@@ -360,6 +401,9 @@ Page({
       this[seq] = (this[seq] || 0) + 1
     }
     this.originalIndicators = null
+    this.reportFile = null
+    this.ocrRun = null
+    this.historySeq = (this.historySeq || 0) + 1
     this.noteDirty = false
     this.firstLoad = true
     this.setData({ ...initialDailyData(), consentState: "revoked", mealStatus: "" })
@@ -516,6 +560,7 @@ Page({
         weight_kg: String(vitals.weight_kg || "")
       },
       "records.meals": [],
+      "records.nutritionInsights": textList(payload.nutrition?.insights),
       ...nutritionPatch(),
       "records.tasks": tasks.map((task) => ({
         id: task.id,
@@ -554,13 +599,15 @@ Page({
       "records.vitals": mapVitals({}),
       "records.forms": mapForms({}),
       "records.meals": [],
+      "records.nutritionInsights": [],
       ...nutritionPatch(),
       "records.tasks": [],
       "records.alerts": [{ id: "no-record", title: "暂无记录", content: "这一天还没有记录，历史日期不会自动套用最新待办模板。", riskLevel: "low", isRead: true }]
     })
   },
-  loadMeals(recordId) {
+  loadMeals(recordId, afterWrite = false) {
     const seq = this.mealSeq = (this.mealSeq || 0) + 1
+    if (afterWrite) this.setData({ "records.nutritionInsights": [] })
     this.setData({ "records.nutrition": [], "records.macros": [], "records.meals": [], mealStatus: "正在读取饮食记录…" })
     return api.getMeals(recordId).then((response) => {
       if (seq !== this.mealSeq || recordId !== this.data.currentRecordId) return
@@ -569,11 +616,21 @@ Page({
       const meals = response.data.meals.map(meal => ({
         ...meal, foods: Array.isArray(meal?.foods) ? meal.foods.map(historyFood) : []
       }))
+      const insights = response.data.nutrition?.insights ?? response.data.summary?.insights
       this.setData({
         mealStatus: "",
         "records.meals": mapMeals(meals),
         ...nutritionPatch(meals)
       })
+      if (Array.isArray(insights)) return this.setData({ "records.nutritionInsights": textList(insights) })
+      if (afterWrite && api.getDailyRecord) {
+        // Refresh advice without replacing unsaved notes, vitals or tasks.
+        return api.getDailyRecord(this.data.selectedDate).then(fresh => {
+          if (seq === this.mealSeq && fresh.code === 0 && fresh.data?.record?.id === this.data.currentRecordId) {
+            this.setData({ "records.nutritionInsights": textList(fresh.data.nutrition?.insights) })
+          }
+        }).catch(() => {})
+      }
     }).catch(() => {
       if (seq !== this.mealSeq || recordId !== this.data.currentRecordId) return
       this.setData({ mealStatus: "饮食读取失败" })
@@ -659,9 +716,14 @@ Page({
     return api.getVitalsPrediction(3).then(response => {
       if (seq !== this.forecastSeq) return
       if (response.code !== 0) throw new Error(response.message)
-      this.setData({ predictionNote: response.data.explanation, "records.predictionList": mapPredictions(response.data.predictions) })
+      const data = response.data
+      this.setData({
+        predictionNote: data.explanation || "根据近期实测记录估算，不能替代实测。",
+        "records.predictionList": mapPredictions(data.predictions),
+        "records.predictionMetrics": predictionMetrics(data.metrics)
+      })
     }).catch(() => {
-      if (seq === this.forecastSeq) this.setData({ predictionNote: "无法获取估计，请稍后重试", "records.predictionList": [] })
+      if (seq === this.forecastSeq) this.setData({ predictionNote: "无法获取估计，请稍后重试", "records.predictionList": [], "records.predictionMetrics": [] })
     })
   },
   loadReportHistory() {
@@ -696,6 +758,7 @@ Page({
       const detail = detailResponse.data
       this.setData({
         currentReportDetail: detail,
+        ...reportProgress(detail),
         reportEditMode: false,
         "records.hasReportFile": true,
         "records.selectedReport.reportId": reportId,
@@ -708,13 +771,13 @@ Page({
         "records.ocrProgress": detail.progress, "records.ocrProgressStyle": "width: " + detail.progress + "%;",
         "records.selectedReport.confidence": detail.confidence == null ? "待计算" : `${Math.round(detail.confidence * 100)}%`,
         "records.selectedReport.preview": detail.summary || "暂无报告摘要",
-        "records.reports": mapIndicators(indicatorResponse.data)
+        ...indicatorPatch(mapIndicators(indicatorResponse.data))
       })
     }).catch((error) => wx.showToast({ title: error.message, icon: "none" }))
   },
   toggleReportEdit() {
     if (this.data.reportEditMode) {
-      this.setData({ reportEditMode: false, "records.reports": this.originalIndicators })
+      this.setData({ reportEditMode: false, ...indicatorPatch(this.originalIndicators) })
       return
     }
     this.originalIndicators = this.data.records.reports.map(i => ({ ...i }))
@@ -736,9 +799,10 @@ Page({
   changeReportStatus(event) {
     const index = Number(event.currentTarget.dataset.index)
     const optionIndex = Number(event.detail.value)
-    const status = this.data.reportStatusValues[optionIndex]
-    const labels = { normal: "正常", high: "偏高", low: "偏低", abnormal: "异常" }
-    this.setData({ [`records.reports[${index}].status`]: status, [`records.reports[${index}].result`]: labels[status] })
+    const status = indicatorStates[optionIndex]
+    if (!status) return
+    this.setData(indicatorPatch(this.data.records.reports.map((item,i) =>
+      i === index ? { ...item, status, statusIndex: optionIndex, result: indicatorLabels[optionIndex] } : item)))
   },
   saveReportCorrections() {
     const reportId = this.data.records.selectedReport.reportId
@@ -754,12 +818,13 @@ Page({
     }))
     if (!items.length || items.some(i => !i.status || i.status === "unknown")) return wx.showToast({ title: "请补全指标和状态", icon: "none" })
     this.setData({ isSavingReport: true })
-    api.updateReportIndicators(reportId, items).then((response) => {
+    return api.updateReportIndicators(reportId, items).then((response) => {
       if (response.code !== 0) throw new Error(response.message)
       this.setData({ reportEditMode: false, "records.reports": mapIndicators(response.data), "records.selectedReport.state": "review_pending" })
-      this.loadReportDetail(reportId)
       this.loadReportHistory()
-      wx.showToast({ title: "指标纠正已保存", icon: "success" })
+      return this.loadReportDetail(reportId).then(() => {
+        wx.showToast({ title: "指标纠正已保存", icon: "success" })
+      })
     }).catch((error) => wx.showToast({ title: error.message || "保存失败", icon: "none" }))
       .finally(() => this.setData({ isSavingReport: false }))
   },
@@ -770,7 +835,7 @@ Page({
       return
     }
     if (this.data.records.reports.some(i => i.status === "unknown")) return wx.showToast({title: "请先核对结果状态", icon: "none"})
-    api.confirmReport(reportId, "用户已核对报告指标").then((response) => {
+    return api.confirmReport(reportId, "用户已核对报告指标").then((response) => {
       if (response.code !== 0) throw new Error(response.message)
       this.setData({ currentReportDetail: response.data, "records.selectedReport.status": "已确认", "records.selectedReport.state": "completed", "records.selectedReport.preview": response.data.summary })
       this.loadReportHistory()
@@ -789,6 +854,7 @@ Page({
           reportEditMode: false,
           "records.hasReportFile": false,
           "records.reports": [],
+          "records.extractionNotes": [], pendingIndicators: 0,
           "records.selectedReport": { name: "暂未选择报告图片", type: "图片", size: "-", source: "待选择", status: "未上传", confidence: "待计算", preview: "点击上传框选择报告图片或直接拍照" }
         })
         this.loadReportHistory()
@@ -823,7 +889,7 @@ Page({
     this.cancelMealEdit()
     this.setData({ selectedDate: date, showCalendarModal: false, calendarTitle: meta.title,
       calendarLunar: meta.lunar, completionRate: 0, currentRecordId: null,
-      vitalForm: emptyVitals(), "records.meals": [], "records.nutrition": [], "records.macros": [], monthSummary: [] })
+      vitalForm: emptyVitals(), "records.meals": [], "records.nutrition": [], "records.macros": [], "records.nutritionInsights": [], monthSummary: [] })
     this.loadDailyRecord(date)
   },
   createSelectedRecord() {
@@ -1105,7 +1171,7 @@ Page({
       if (response.code !== 0) throw new Error(response.message)
       if (this.disposed || currentRecordId !== this.data.currentRecordId) return
       this.cancelMealEdit()
-      this.loadMeals(currentRecordId)
+      this.loadMeals(currentRecordId, true)
       wx.showToast({ title: form.editingId ? "饮食已更新" : "饮食已保存", icon: "success" })
     } catch (error) {
       if (!this.disposed) wx.showToast({ title: error.message || "保存失败", icon: "none" })
@@ -1126,7 +1192,7 @@ Page({
         try {
           const response = await api.deleteMeal(mealId)
           if (response.code !== 0) throw new Error(response.message)
-          if (!this.disposed && recordId === this.data.currentRecordId) this.loadMeals(recordId)
+          if (!this.disposed && recordId === this.data.currentRecordId) this.loadMeals(recordId, true)
         } catch (error) {
           if (!this.disposed) wx.showToast({ title: error.message || "删除失败", icon: "none" })
         } finally {
@@ -1200,7 +1266,7 @@ Page({
 
     if (this.data.uploadingReport || this.data.records.isRecognizing || this.data.reportEditMode) return
     this.reportSeq = (this.reportSeq || 0) + 1
-    this.setData({ "records.reports": [], uploadingReport: true, reportEditMode: false })
+    this.setData({ ...indicatorPatch([]), "records.extractionNotes": [], uploadingReport: true, reportEditMode: false })
     const filePath = file.tempFilePath || ""
     const pathParts = filePath.split("/")
     const fallbackName = reportType === "PDF" ? "体检报告.pdf" : source === "拍照" ? "拍照体检报告.jpg" : "体检报告图片.jpg"
@@ -1223,7 +1289,7 @@ Page({
     })
 
     const uploadSource = reportType === "PDF" ? "pdf" : source === "拍照" ? "camera" : "album"
-    api.uploadReport(filePath, uploadSource, this.data.selectedDate).then((response) => {
+    return api.uploadReport(filePath, uploadSource, this.data.selectedDate).then((response) => {
       if (response.code !== 0) {
         this.setData({
           "records.selectedReport.status": "上传失败",
@@ -1303,8 +1369,7 @@ Page({
         const resp = await api.getReportProgress(id)
         if (!this.data.records.isRecognizing || this.data.records.selectedReport.reportId !== id || this.disposed) return
         if (resp.code === 0) {
-          const progress = resp.data.progress
-          this.setData({ "records.ocrProgress": progress, "records.ocrProgressStyle": "width: " + progress + "%;" })
+          this.setData(reportProgress(resp.data))
         }
       } catch (_) { /* Final status is returned by the recognition request. */ }
       if (!this.disposed && this.data.records.isRecognizing) this.ocrTimer = setTimeout(poll, 900)
@@ -1314,6 +1379,7 @@ Page({
       const resp = await api.startReportRecognize(id)
       if (resp.code !== 0) throw new Error(resp.message)
       if (this.disposed) return
+      this.setData(reportProgress(resp.data))
       const success = resp.data.status === "review_pending"
       wx.showToast({ title: success ? "请核对识别结果" : "未识别，可手动录入", icon: "none" })
       this.loadReportHistory()
@@ -1323,7 +1389,7 @@ Page({
       clearTimeout(this.ocrTimer)
       if (!this.disposed) {
         this.setData({ "records.isRecognizing": false })
-        this.loadReportDetail(id)
+        await this.loadReportDetail(id)
       }
     }
   },

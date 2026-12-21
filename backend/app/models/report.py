@@ -12,6 +12,7 @@ class MedicalReport(db.Model):
     file_url = db.Column(db.String(255))
     source = db.Column(db.String(30), nullable=False, default="manual", server_default="manual")
     report_date = db.Column(db.Date, nullable=False)
+    extraction_notes = db.Column(db.JSON)
     ocr_doc_id = db.Column(db.String(64))
     status = db.Column(
         db.Enum(

@@ -20,12 +20,7 @@ from pathlib import Path
 from werkzeug.serving import make_server
 from app import create_app
 from app.config import Config
-from app.services.report_files import ReportError
-from app.repositories import report_repository
 
-def no_text(*args):
-    raise ReportError("测试空白报告")
-report_repository.read_report = no_text
 logging.getLogger("werkzeug").setLevel(logging.ERROR)
 with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
     class TestConfig(Config):
@@ -65,7 +60,7 @@ async function exercise() {
   const find = selector => document.querySelector(selector)
   const assert = (condition, msg) => { if (!condition) throw Error(msg) }
   const wait = async (selector, check = () => true) => {
-    for (let i=0; i<180; i++) {
+    for (let i=0; i<620; i++) {
       const el = find(selector)
       if (el && !find("main")?.inert && check(el)) return el
       await new Promise(r => setTimeout(r,50))
@@ -186,6 +181,17 @@ async function exercise() {
     await click("[data-act=trend]")
     await wait("#forecast",el => el.textContent.includes("暂无预测结果") && el.querySelector("p:not(.empty)")?.textContent)
     await click("[data-act=reports]")
+    const sample = await fetch("/sample.pdf")
+    const scan = new DataTransfer()
+    scan.items.add(new File([await sample.blob()],"sample.pdf",{type:"application/pdf"}))
+    ;(await wait("[name=file]")).files = scan.files
+    await click("#upload button")
+    await wait("#rows [name=value]",el => el.value==="7.32")
+    assert(find("#rows [name=status]").value==="high","扫描件异常标志未正确显示")
+    assert(find("#rows [name=reference_range]").value==="3.9-6.1","扫描件区间未回填")
+    await click("[data-act=confirm]")
+    await wait("#rows",el => el.disabled)
+    await click("[data-act=reports]")
     const transfer = new DataTransfer()
     const blob = await new Promise(r => document.createElement("canvas").toBlob(r))
     transfer.items.add(new File([blob],"blank.png",{type:"image/png"}))
@@ -229,6 +235,11 @@ async function test() {
       res.end('<!doctype html><iframe width="390" height="844" src="/index.html?apiPort='+portNumber+'"></iframe>')
       return
     }
+    if (req.url === "/sample.pdf") {
+      res.setHeader("Content-Type","application/pdf")
+      res.end(require("node:fs").readFileSync(resolve(root,"output/demo/v13/scanned.pdf")))
+      return
+    }
     if (req.url === "/result") {
       let body = ""
       for await (const chunk of req) body += chunk
@@ -253,10 +264,10 @@ async function test() {
       ["-B","-X","utf8","-c",fixture,"http://127.0.0.1:"+runner.address().port],
       {cwd:backend,stdio:["pipe","inherit","inherit"]})
     child.on("exit",code => finish("fixture exit "+code))
-    timeout = setTimeout(() => finish("browser timeout"),65000)
+    timeout = setTimeout(() => finish("browser timeout"),125000)
     const result = await outcome
     if (result !== "PASS") throw Error(result)
-    console.log("PASS 登录、授权、待办、体征、饮食、保存后断网重试不重写、血脂校正、运动前后血糖差额、体测、4组高位下拉2560kg及历史查询、空预测、真实上传、空识别手录确认、AI、资料、撤回、退出、管理员登录与档案脱敏")
+    console.log("PASS 登录、授权、待办、体征、饮食、保存后断网重试不重写、血脂校正、运动前后血糖差额、体测、4组高位下拉2560kg及历史查询、空预测、扫描件识别与确认、空识别手录确认、AI、资料、撤回、退出、管理员登录与档案脱敏")
   } finally {
     clearTimeout(timeout)
     child?.stdin.end()

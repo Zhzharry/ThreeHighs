@@ -5,9 +5,9 @@
     </view>
     <view class="assistant-info">
       <text class="assistant-title">健康对话助手</text>
-      <text class="assistant-desc">展示首条、末条和随机一条资料，仅供演示，不作诊断。</text>
+      <text class="assistant-desc">从本地资料库检索，标明资料来源。仅供参考，不能替代诊断。</text>
     </view>
-    <text class="online-pill">演示</text>
+    <text class="online-pill">资料检索</text>
   </view>
 
   <view class="section compact-section">
@@ -45,7 +45,7 @@
         </view>
         <view class="message-body">
           <view class="message-meta">
-            <text>{{item.role === 'user' ? '我' : 'AI 助手'}}</text>
+            <text>{{item.role === 'user' ? '我' : item.modeLabel || 'AI 助手'}}</text>
             <text>{{item.time}}</text>
           </view>
           <view class="message-bubble {{item.role}}">

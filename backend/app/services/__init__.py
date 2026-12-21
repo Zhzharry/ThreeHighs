@@ -1,1 +1,1 @@
-"""OCR, prediction, LLM, and vector-search services will be placed here."""
+"""Local report recognition, time-series forecasting, nutrition and ranked retrieval."""

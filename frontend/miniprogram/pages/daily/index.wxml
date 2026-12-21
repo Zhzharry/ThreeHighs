@@ -225,6 +225,7 @@
             <text class="estimate-tag" wx:if="{{item.estimated}}">含估算</text>
           </view>
         </view>
+        <text class="food-note" wx:for="{{records.nutritionInsights}}" wx:key="*this">{{item}}</text>
         <text class="food-note" wx:if="{{records.nutrition.length}}">糖指总糖，盐为钠折算的食盐当量。缺项只计已知小计，估算仅供参考。</text>
       </view>
     </view>
@@ -373,6 +374,9 @@
       <view class="card predict-card">
         <text class="section-title">估算依据</text>
         <text class="predict-text">{{predictionNote}}</text>
+        <view class="algorithm-line" wx:for="{{records.predictionMetrics}}" wx:key="label">
+          <text>{{item.label}}</text><text>{{item.detail}}</text>
+        </view>
       </view>
     </view>
 
@@ -397,15 +401,15 @@
     <view class="section">
       <view class="section-head">
         <text class="section-title">上传体检报告</text>
-        <text class="section-note">图片 / 拍照</text>
+        <text class="section-note">图片 / PDF</text>
       </view>
       <view class="upload-dropzone" bindtap="toggleUploadOptions">
         <view class="camera-visual">
           <view class="camera-top"></view>
           <view class="camera-lens"></view>
         </view>
-        <text class="dropzone-title">上传体检报告图片</text>
-        <text class="dropzone-desc">点击后选择图片或进行拍照</text>
+        <text class="dropzone-title">选择图片、拍照或上传 PDF</text>
+        <text class="dropzone-desc">请保持页面完整清晰，扫描 PDF 每次最多 8 页</text>
       </view>
       <view class="upload-option-panel" wx:if="{{records.uploadOptionsVisible}}">
         <button class="button upload-option-button" bindtap="chooseAlbumReport">选择图片</button>
@@ -451,6 +455,7 @@
           <view class="progress-bar" style="{{records.ocrProgressStyle}}"></view>
         </view>
         <text class="progress-desc">{{records.selectedReport.preview}}</text>
+        <text class="progress-desc" wx:for="{{records.extractionNotes}}" wx:key="*this">{{item}}</text>
       </view>
     </view>
 
@@ -464,14 +469,14 @@
           <block wx:if="{{!reportEditMode}}">
             <view class="row"><text class="meal-name">{{item.name}}</text><text class="tag {{item.result === '正常' ? '' : 'tag-warn'}}">{{item.result}}</text></view>
             <text class="report-value">{{item.value}} {{item.unit}}</text>
-            <text class="muted">参考范围：{{item.range}}</text>
+            <text class="muted">参考范围：{{item.range || "未注明"}}</text>
           </block>
           <view class="indicator-edit-form" wx:else>
             <button size="mini" data-index="{{index}}" bindtap="removeIndicator">移除此项</button>
             <input value="{{item.name}}" data-index="{{index}}" data-field="name" bindinput="editReportIndicator" placeholder="指标名称" />
             <view class="indicator-value-row"><input value="{{item.value}}" data-index="{{index}}" data-field="value" bindinput="editReportIndicator" placeholder="数值" /><input value="{{item.unit}}" data-index="{{index}}" data-field="unit" bindinput="editReportIndicator" placeholder="单位" /></view>
             <input value="{{item.range}}" data-index="{{index}}" data-field="range" bindinput="editReportIndicator" placeholder="参考范围" />
-            <picker mode="selector" range="{{reportStatusOptions}}" data-index="{{index}}" bindchange="changeReportStatus"><view class="indicator-status-picker">结果状态：{{item.result}} ›</view></picker>
+            <picker mode="selector" range="{{reportStatusOptions}}" value="{{item.statusIndex || 0}}" data-index="{{index}}" bindchange="changeReportStatus"><view class="indicator-status-picker">结果状态：{{item.result}} ›</view></picker>
           </view>
         </view>
       </view>
@@ -479,7 +484,7 @@
         <button wx:if="{{records.selectedReport.state !== 'completed'}}" class="button button-secondary" disabled="{{isSavingReport}}" bindtap="toggleReportEdit">{{reportEditMode ? '取消修改' : '手动录入 / 纠错'}}</button>
         <button wx:if="{{reportEditMode}}" class="button button-secondary" bindtap="addIndicator">新增指标</button>
         <button class="button" wx:if="{{reportEditMode}}" loading="{{isSavingReport}}" bindtap="saveReportCorrections">保存指标</button>
-        <button class="button" wx:elif="{{records.selectedReport.state === 'review_pending'}}" bindtap="confirmCurrentReport">确认报告</button>
+        <button class="button" wx:elif="{{records.selectedReport.state === 'review_pending'}}" bindtap="confirmCurrentReport" disabled="{{pendingIndicators > 0}}">{{pendingIndicators ? "请先核对状态" : "确认报告"}}</button>
         <button class="button report-delete-button" disabled="{{reportEditMode}}" bindtap="deleteCurrentReport">删除报告</button>
       </view>
     </view>

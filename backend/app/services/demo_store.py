@@ -349,8 +349,8 @@ class DemoStore:
             "user_id": 1,
             "record_date": record_date,
             "completion_rate": 0,
-            "health_score": 82,
-            "summary": "今日血糖略高，建议晚餐减少主食。",
+            "health_score": None,
+            "summary": "",
             "note": "",
             "mood": "平稳",
             "status": "editing",
@@ -499,14 +499,8 @@ class DemoStore:
         AlertRepository.sync_vitals(record, vitals, user_id)
 
     def _vital_risk(self, vitals):
-        systolic = vitals.get("systolic_pressure") or 0
-        fasting = float(vitals.get("fasting_glucose") or 0)
-        diastolic = vitals.get("diastolic_pressure") or 0
-        if systolic >= 160 or diastolic >= 100 or fasting >= 7.0:
-            return "high"
-        if systolic >= 130 or diastolic >= 85 or fasting >= 6.1:
-            return "medium"
-        return "low"
+        from app.services.health_rules import risk
+        return risk(vitals)
 
     def nutrition_summary(self, record_id, user_id=1):
         from app.repositories import DailyRepository
@@ -644,7 +638,7 @@ class DemoStore:
         return ReportRepository.batch_review(report_ids, status, review_note)
 
     def quick_questions(self):
-        return ["晚饭怎么吃", "血压偏高怎么办", "报告异常怎么看", "今天适合运动吗"]
+        return ["今天血压是多少", "报告有哪些异常", "最近的训练容量", "150克米饭热量"]
 
     @staticmethod
     def valid_ai_date(value):
@@ -657,18 +651,13 @@ class DemoStore:
 
     def ai_context_today(self, record_date, user_id=1):
         # daily_payload can generate daily records and tasks. This view is read-only.
-        daily = db.metadata.tables["daily_records"]
-        vital = db.metadata.tables["vital_records"]
-        statement = (
-            db.select(vital.c.fasting_glucose, vital.c.systolic_pressure)
-            .join(daily, daily.c.id == vital.c.daily_record_id)
-            .where(
-                daily.c.user_id == user_id,
-                vital.c.user_id == user_id,
-                daily.c.record_date == parse_date(record_date),
-            )
-        )
-        vitals = db.session.execute(statement).mappings().one_or_none() or {}
+        from app.services.forecast import daily_measurements
+        day = parse_date(record_date)
+        values = daily_measurements(user_id, day, day, self.vitals_by_record_id)
+        vitals = {}
+        for (_,field), series in values.items():
+            mean = round(sum(series)/len(series),3)
+            vitals[field] = int(mean) if mean.is_integer() else mean
         cards = []
         for field, label, unit in (
             ("fasting_glucose", "空腹血糖", "mmol/L"),
@@ -727,7 +716,8 @@ class DemoStore:
         return AiRepository.messages(conversation_id, user_id)
 
     def send_message(
-        self, conversation_id, content, use_daily_context=True, related_date=None, user_id=1
+        self, conversation_id, content, use_daily_context=True, related_date=None, user_id=1,
+        retrieval_mode='legacy',
     ):
         from app.repositories import AiRepository
         from app.services.rag_demo import RagDemoService
@@ -735,7 +725,12 @@ class DemoStore:
         conversation = AiRepository.get(conversation_id, user_id)
         if conversation is None:
             return None
-        rag_result = RagDemoService.answer(user_id, content, use_daily_context=use_daily_context)
+        if retrieval_mode == "relevant":
+            rag_result = RagDemoService.relevant(
+                user_id, content, use_daily_context=use_daily_context, related_date=related_date
+            )
+        else:
+            rag_result = RagDemoService.answer(user_id, content, use_daily_context=use_daily_context)
         user_message, assistant_message = AiRepository.add_exchange(
             conversation, content, rag_result["content"]
         )

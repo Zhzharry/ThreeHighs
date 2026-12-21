@@ -137,7 +137,7 @@ class DailyRepository:
 
         # One query even for a full month. A workout-only day must not create a diary.
         sources = (DailyRecord.record_date, BodyMeasurement.record_date,
-                   HealthReading.reading_date, Workout.record_date)
+                   HealthReading.reading_date, Workout.record_date, HealthAlert.record_date)
         dates = db.union(*(
             db.select(col.label("day")).where(
                 col.class_.user_id == user_id, col.between(start, end)
@@ -283,7 +283,11 @@ class DailyRepository:
     @classmethod
     def _summary(cls, rows):
         from app.services.nutrition import summarize
-        return summarize([item for row in rows for item in (cls._foods(row) or [{}])])
+        from app.services.insights import meal_insights
+        items = [item for row in rows for item in (cls._foods(row) or [{}])]
+        summary = summarize(items)
+        summary["insights"] = meal_insights(items, summary)
+        return summary
 
     @classmethod
     def nutrition_summary(cls, record_id, user_id=1):

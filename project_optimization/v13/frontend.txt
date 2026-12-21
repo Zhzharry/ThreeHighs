@@ -1,0 +1,117 @@
+--- test-daily ---
+PASS leap day, Monday-first grid, calendar marks and New Year
+PASS meal and daily nutrients distinguish missing, explicit zero and partial totals across foods
+PASS calendar-only refresh on return, preserves selected day and diary drafts across midnight
+PASS fallback chart keeps gaps for isolated diastolic, post-meal and missing days
+PASS upload and JSON consent loss, preview abort, one redirect and stale data after reauthorization
+PASS stale record and stale trend responses ignored
+PASS read-only history and task save with refreshed IDs
+PASS failed recognition offers manual correction
+
+--- test-profile ---
+PASS mineTest
+PASS consentTest
+PASS rightsTest
+PASS aiTest
+
+--- test-monitoring-mini ---
+PASS monitoring JSON, handlers, WXML and WXSS
+PASS separate glucose contexts, lipids, flags, same-day exercise pairing and exclusions
+PASS manual-only CRUD, validation, null clearing, duplicate submit guard, confirmation and refetch
+PASS successful save followed by failed refresh retries GET only
+PASS paging, date range, stale responses, retry, empty and nullable records
+
+--- test-fitness-mini ---
+✔ 模板事件、配置、北京时间与所选日三高入口 (10.9115ms)
+✔ 双侧容量、仅提交已完成组、计时跨后台、草稿和收藏按账号隔离 (12.9138ms)
+✔ 自定义动作、单侧、自重、辅助、计时与总重量 (4.0365ms)
+✔ 有氧无动作、失败保留、重试成功 (2.0645ms)
+✔ 周计划编辑保留其他日期，按计划训练不预勾选 (4.4582ms)
+✔ 每日来源只读、体测增删、增重目标、能量完整性和回读 (5.5002ms)
+✔ 历史精确筛选、分页 PR、编辑前取整次、删除与日期上限 (5.4643ms)
+✔ 切换日期后旧响应不能覆盖新选择，失败后可重试 (1.8878ms)
+✔ 计时组改训练备注和计划名称后重读，负重、次数、秒数不变，空值才补零 (7.2162ms)
+✔ 能量表单回前台核对版本、保留日消耗，删餐后不恢复旧确认，补齐后可重新勾选 (3.4911ms)
+✔ 409 后刷新同热量的不同餐食，手动重新确认前不自动写入，读取失败禁止提交 (3.21ms)
+✔ 清除当前服务和账号的本机运动数据，延迟回调、未完成刷新和卸载均不能回写 (5.5371ms)
+✔ 每日体重只读，新增独立健身体测后删除可恢复每日体重 (5.524ms)
+✔ 整场计时跨后台、暂停、继续和时长回填，休息倒计时互不干扰 (2.6011ms)
+✔ 相同名称不同器械分开统计个人纪录 (1.2896ms)
+ℹ tests 15
+ℹ suites 0
+ℹ pass 15
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 88.3462
+
+--- test-rights ---
+✔ 范围覆盖六类新数据，预览包含未知键，确认后只分享一次同一份副本 (7.9666ms)
+✔ 取消预览、撤回或切到后台时不能继续分享，晚到的响应无效 (3.0489ms)
+✔ 系统取消分享、写入失败或写入期间离开均回收临时文件 (2.4467ms)
+✔ 运动页在栈时联调清理、延迟保存、卸载与再次恢复 (14.4854ms)
+✔ 撤回后运动页不在栈，取消不清理，确认只清当前账号与环境 (0.7685ms)
+✔ 身份不可用或清理失败时不误删、不报成功 (1.0848ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 35.7044
+
+--- test-food-mini ---
+PASS debounce, no default portion, editable estimates, full manual mode and clean multi-food POST
+PASS fuzzy candidate requires selection, recalculation with ID, rename and unconfirmed save
+PASS seven totals, history, mixed automatic, manual and legacy foods in one PUT
+PASS reorder, stale success/failure, manual switch, retry, validation, save failure, date and unload
+PASS stale history, unconfirmed and missing-portion totals, cancel and failed delete
+PASS incompatible automatic fields, malformed rows, empty meals and explicit legacy zeros
+
+--- test-food-web ---
+✔ 旧表单直接赋值提交，首按钮、授权、接口和七项手填保持可用 (80.0496ms)
+✔ 防抖、无默认份量、模糊候选、点选和改量重算，手填覆盖及换名清除 (9.3126ms)
+✔ 多行各自处理乱序、移除、失败重试、未知食物和完全手动 (4.0776ms)
+✔ 历史按字段区分待补、部分和零，编辑一餐保留其余食物与手动来源 (2.8379ms)
+✔ 清空覆盖恢复估算，切换完全手动中止请求并清除选中 ID (5.926ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 107.6676
+
+--- test-native-nutrition ---
+PASS 米饭空份量不估算，100g 130 kcal，150g 195 kcal，手填覆盖为 0
+PASS 米饭饭未选时无估算，点选米饭携带候选 ID 重新计算
+PASS 整餐 POST 仅提交手填值和已确认 ID，刷新后两项食物、手填 0 和七项汇总一致
+PASS PUT 修改第二项份量，保留第一项手填 0，自动项由后端重算
+PASS 重新挂载原生页面按历史日期查询，删除后列表为空、七项待补，复查无残留
+PASS 跨会话撤权，40303 清除敏感视图，旧预览失效，返回前台先核验，有效时保留草稿
+PASS 原生端 48 次 HTTP 请求，含 1 次预期的 40303，第二会话独立撤权
+
+--- test-native-flow ---
+PASS 高位下拉 40 kg × 双侧 × 8 次 × 4 组 = 2560 kg，未完成组已排除
+PASS 化验血脂 TC、TG、LDL-C、HDL-C，保存刷新及重新打开后的历史与趋势
+PASS 小程序上传、OCR、页面回填、确认与删除 report.png
+PASS 小程序上传、OCR、页面回填、确认与删除 scanned.pdf
+PASS 小程序上传、OCR、页面回填、确认与删除 mixed.pdf
+PASS Web 页面函数 HTTP 联调，扫描 PDF 上传、回填、确认、删除、空预测和公开营养问答
+PASS 67 HTTP 请求，模拟微信登录、授权及页面读写
+
+--- check-mini ---
+PASS 两端动作库一致 46
+PASS JS, JSON, WXML, WXSS pages/daily/index
+PASS JS, JSON, WXML, WXSS pages/fitness/index
+PASS JS, JSON, WXML, WXSS pages/monitoring/index
+PASS JS, JSON, WXML, WXSS pages/ai/index
+PASS JS, JSON, WXML, WXSS pages/mine/index
+PASS JS, JSON, WXML, WXSS pages/consent/index
+PASS JS, JSON, WXML, WXSS pages/legal/index
+PASS JS, JSON, WXML, WXSS pages/data-rights/index
+PASS JS, JSON, WXML, WXSS ec-canvas/ec-canvas
+PASS app.wxss

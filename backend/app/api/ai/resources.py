@@ -84,7 +84,11 @@ class AiConversationMessagesResource(Resource):
             return fail("content 必须是 1 到 2000 个字符的非空字符串")
         if not isinstance(payload.get("use_daily_context", True), bool):
             return fail("use_daily_context 必须是布尔值")
+        mode = payload.get("retrieval_mode", "legacy")
+        if mode not in ("legacy", "relevant"):
+            return fail("retrieval_mode 仅支持 relevant 或 legacy")
         data = store.send_message(
+            retrieval_mode=mode,
             conversation_id=conversation_id,
             content=content,
             use_daily_context=payload.get("use_daily_context", True),

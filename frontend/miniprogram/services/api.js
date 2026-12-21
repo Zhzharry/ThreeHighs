@@ -221,7 +221,9 @@ module.exports = {
   }),
   getReportHistory: () => request("/reports/history"),
   getReportDetail: (reportId) => request(`/reports/${reportId}`),
-  startReportRecognize: (reportId) => request(`/reports/${reportId}/recognize`, { method: "POST", timeout: runtimeConfig.UPLOAD_TIMEOUT }),
+  startReportRecognize: (reportId) => request(`/reports/${reportId}/recognize`, {
+    method: "POST", timeout: runtimeConfig.RECOGNITION_TIMEOUT
+  }),
   getReportProgress: (reportId) => request(`/reports/${reportId}/progress`),
   getReportIndicators: (reportId) => request(`/reports/${reportId}/indicators`),
   updateReportIndicators: (reportId, items) => request(`/reports/${reportId}/indicators`, { method: "PUT", data: { items } }),

@@ -28,6 +28,12 @@ def create_app(config_class=Config):
     app.config.from_object(config_class)
     app.json.ensure_ascii = False
     validate_production_config(app.config)
+    # Initialize Windows native runtimes on the main thread before HTTP workers
+    # run (OpenBLAS may deadlock in a worker while stdin is blocked on a pipe).
+    import sys
+    if sys.platform == "win32" and not app.config.get("MIGRATION_ONLY"):
+        from .services.report_files import prepare_runtime
+        prepare_runtime()
     if app.config["TRUST_PROXY_COUNT"] > 0:
         app.wsgi_app = ProxyFix(
             app.wsgi_app,
@@ -224,6 +230,7 @@ def _bootstrap_demo(app, store):
         "users": {"unionid", "token_version"},
         "user_consents": {"withdrawn_at"},
         "vital_records": {"demo_fields"},
+        "medical_reports": {"extraction_notes"},
         "food_items": {"unit","protein_per_100g","fiber_per_100g","carbs_per_100g"},
     }.items():
         if table not in tables or not fields.issubset(

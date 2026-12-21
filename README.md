@@ -1,4 +1,19 @@
-# 三高健康管理微信小程序 V1.2
+# 三高健康管理微信小程序 V1.3
+
+[算法与测试报告](project_optimization/v13/FINAL_REPORT.md) · [体检测试样本](output/demo/v13) · [接口约定](docs/api.md)
+
+在「每日记录 → 报告」选择图片、拍照或从聊天文件选择 PDF。先上传，再点击「开始识别」。核对结果、单位、报告参考区间，补齐待核对项后确认。网页预览会在上传后自动开始识别。测试样本均为合成文件。
+
+本地快速验证可使用已安装测试依赖的 Python 3.12 虚拟环境，在项目根目录运行以下命令。此模式只在回环地址提供用户端，使用独立 SQLite 数据库和模拟身份。正式开发栈仍使用下方 Docker 入口。
+
+~~~powershell
+.\.venv\Scripts\python.exe -B -X utf8 tools/local_algorithms.py
+~~~
+
+服务自检通过后打开 [本地算法预览](http://127.0.0.1:18013/)。请只上传合成测试文件。
+
+## Docker 开发环境
+
 
 [本地验收与复现](docs/验收说明.md) · [研发报告](project_optimization/v12/FINAL_REPORT.md) · [申报材料核对](docs/软著/申报核对清单.md)
 
@@ -42,7 +57,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\启动开发环境.ps1
 |output/demo、output/pdf|合成演示文件、软著源程序和说明书草稿|
 |project_optimization|问题台账、独立审查、实验和验收日志|
 
-实际运行使用 MySQL、Redis、Flask、Gunicorn 和独立网页预览。识别由本地 RapidOCR 和 pypdf 完成。问答按需求返回数据库首条、末条和中间随机资料。趋势预估为加权水平，仅供记录参考。未启用远程大模型、MongoDB 或向量检索。发布前请完成真实身份、权限、域名、隐私及设备验收。没有使用医疗数据验证诊断或治疗效果。
+实际运行使用 MySQL、Redis、Flask、Gunicorn 和独立网页预览。V1.3 支持本地 RapidOCR、PDFium 扫描件识别、pypdf 文字层提取、滚动验证预测和本地相关性检索。未启用远程大模型、MongoDB 或 Chroma。发布前请完成真实身份、权限、域名、隐私及设备验收。没有使用医疗数据验证诊断或治疗效果。
 
 ## 交付复查
 

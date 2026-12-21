@@ -9,7 +9,8 @@ const { createInterface } = require("node:readline")
 const root = resolve(__dirname, "..")
 const mini = resolve(root, "frontend/miniprogram")
 const fixture = String.raw`
-import logging, secrets, sys, threading
+import logging, secrets, sys, threading, tempfile
+uploads = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
 from werkzeug.serving import make_server
 from app import create_app
 from app.config import Config
@@ -17,8 +18,8 @@ from app.config import Config
 class TestConfig(Config):
     APP_ENV = "testing"
     SECRET_KEY = secrets.token_hex()
-    SQLALCHEMY_DATABASE_URI = "sqlite:///:memory:"
-    UPLOAD_FOLDER = "./unused-native-test-uploads"
+    SQLALCHEMY_DATABASE_URI = "sqlite:///" + uploads.name.replace(chr(92),"/") + "/test.sqlite"
+    UPLOAD_FOLDER = uploads.name
     AUTO_CREATE_TABLES = DOMAIN_REPOSITORIES_ENABLED = True
     AUTH_REQUIRED = HEALTH_CONSENT_REQUIRED = TOKEN_VERSION_REQUIRED = True
     SEED_DEMO = PERSIST_DEMO_STATE = False
@@ -27,11 +28,12 @@ class TestConfig(Config):
     RATELIMIT_STORAGE_URI = "memory://"
 
 logging.getLogger("werkzeug").setLevel(logging.ERROR)
-with make_server("127.0.0.1", 0, create_app(TestConfig)) as server:
+with make_server("127.0.0.1", 0, create_app(TestConfig), threaded=True) as server:
     threading.Thread(target=server.serve_forever, daemon=True).start()
     print(server.server_port, flush=True)
-    sys.stdin.readline()
+    sys.stdin.buffer.read(1)
     server.shutdown()
+uploads.cleanup()
 `
 
 const calls = []
@@ -40,6 +42,7 @@ let destination, lastToast
 
 function installWx(origin) {
   global.wx = {
+    getSystemInfoSync: () => ({ platform: "devtools", pixelRatio: 1 }),
     getAccountInfoSync: () => ({ miniProgram: { envVersion: "develop" } }),
     login: ({ success }) => success({ code: "native-test-code" }),
     getStorageSync: key => structuredClone(storage.get(key)),
@@ -49,6 +52,21 @@ function installWx(origin) {
     showToast({ title }) { lastToast = title },
     showModal({ success }) { success({ confirm: true, cancel: false }) },
     navigateTo({ url }) { destination = url },
+    async uploadFile({ url, filePath, name, formData, header, timeout, success, fail }) {
+      try {
+        const target = new URL(url)
+        assert.equal(target.origin, origin)
+        assert.equal(target.pathname, "/api/v1/reports/upload")
+        const data = new FormData()
+        for (const [key,value] of Object.entries(formData)) data.set(key, value)
+        data.set(name, new Blob([readFileSync(filePath)]), require("node:path").basename(filePath))
+        const response = await fetch(target, {method:"POST", headers:header, body:data,
+          redirect:"error", signal:AbortSignal.timeout(timeout)})
+        const text = await response.text()
+        calls.push({method:"POST", path:"/reports/upload", status:response.status, ...JSON.parse(text)})
+        success({statusCode:response.status, data:text})
+      } catch (err) { fail(err) }
+    },
     async request({ url, method, header, data, timeout, success, fail }) {
       try {
         const target = new URL(url)
@@ -219,13 +237,50 @@ async function lipids(date) {
   console.log("PASS 化验血脂 TC、TG、LDL-C、HDL-C，保存刷新及重新打开后的历史与趋势")
 }
 
+async function reports(date, api) {
+  const page = mount("daily")
+  try {
+    for (const name of ["report.png", "scanned.pdf", "mixed.pdf"]) {
+      const file = resolve(root,"output/demo/v13",name)
+      page.data.selectedDate=date
+      await page.handleReportImage({tempFilePath:file,size:readFileSync(file).length},
+        name.endsWith(".pdf")?"聊天文件":"拍照",name.endsWith(".pdf")?"PDF":"图片")
+      const id = page.data.records.selectedReport.reportId
+      assert.ok(id,page.data.records.selectedReport.preview)
+      await page.startRecognition()
+      await page.loadReportDetail(id)
+      const shown = page.data.records
+      assert.equal(shown.selectedReport.state,"review_pending",shown.selectedReport.preview)
+      assert.deepEqual(shown.reports.slice(-3).map(i => i.value),["7.32","4.31","1.28"])
+      assert.equal(shown.reports.at(-3).status,"high")
+      assert.ok(shown.extractionNotes.length)
+      if (name==="report.png") {
+        page.toggleReportEdit()
+        page.changeReportStatus(event({index:0},"2"))
+        assert.equal(shown.reports[0].status,"high")
+        await page.saveReportCorrections()
+        await page.loadReportDetail(id)
+      }
+      await page.confirmCurrentReport()
+      assert.equal(page.data.records.selectedReport.state,"completed")
+      const chat=(await api.createAiConversation({title:"核对报告",source:"manual",related_date:date})).data
+      const answer=(await api.sendAiMessage(chat.conversation_id,{content:"我的报告异常",related_date:date,
+        use_daily_context:true,retrieval_mode:"relevant"})).data
+      assert.equal(answer.retrieval.mode,"local_ranked")
+      assert.match(answer.assistant_message.content,/7[.]32/)
+      assert.equal((await api.deleteReport(id)).code,0)
+      console.log("PASS 小程序上传、OCR、页面回填、确认与删除",name)
+    }
+  } finally { page.onUnload() }
+}
+
 async function run() {
   const server = spawn(resolve(root, ".venv/Scripts/python.exe"), ["-B", "-X", "utf8", "-c", fixture], {
     cwd: resolve(root, "backend"), windowsHide: true, stdio: ["pipe", "pipe", "inherit"]
   })
   const closed = once(server, "close")
   const lines = createInterface({ input: server.stdout })
-  const deadline = setTimeout(() => server.kill(), 60000).unref()
+  const deadline = setTimeout(() => server.kill(), 150000).unref()
   try {
     const [port] = await Promise.race([
       once(lines, "line"),
@@ -244,6 +299,8 @@ async function run() {
     const date = new Date(Date.now() + 8 * 3600000 - 86400000).toISOString().slice(0, 10)
     await training(date)
     await lipids(date)
+    await reports(date, api)
+    await require("./test-web-algorithms.cjs")(port,storage.get("access_token"),date)
     for (const call of calls) {
       assert.ok(call.status >= 200 && call.status < 300 && call.code === 0, call.message)
       assert.equal(typeof call.message, "string")
