@@ -391,10 +391,14 @@ def test_training_migration(app, client):
         db.engine.begin() as conn,
         Operations.context(MigrationContext.configure(conn)),
     ):
+        progress = import_module("migrations.versions.f40000000001_progress")
+        progress.downgrade()
         migration.downgrade()
         assert not inspect(conn).has_table("workouts")
         assert not inspect(conn).has_table("workout_plans")
         migration.upgrade()
+        assert "grade_pct" not in {c["name"] for c in inspect(conn).get_columns("workouts")}
+        progress.upgrade()
         for model in (Workout, WorkoutPlan):
             columns = inspect(conn).get_columns(model.__tablename__)
             assert [c["name"] for c in columns] == list(model.__table__.columns.keys())

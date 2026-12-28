@@ -1,6 +1,6 @@
 // Independent repeated readings; the daily form and confirmed lab reports remain read-only here.
 const monitorUI = (() => {
-  const contexts = {morning:"晨间",evening:"晚间",fasting:"空腹",postmeal:"餐后",
+  const contexts = {morning:"晨间",evening:"晚间",fasting:"空腹",postmeal:"餐后",premeal:"餐前",post1h:"餐后1小时",post2h:"餐后2小时",bedtime:"睡前",random:"随机",
     before_exercise:"运动前",after_exercise:"运动后",lab:"化验",other:"其他"}
   const labels = {systolic_pressure:"收缩压",diastolic_pressure:"舒张压",pulse:"脉搏",glucose:"血糖",
     tc:"总胆固醇 TC",tg:"甘油三酯 TG",ldl:"低密度脂蛋白 LDL-C",hdl:"高密度脂蛋白 HDL-C"}

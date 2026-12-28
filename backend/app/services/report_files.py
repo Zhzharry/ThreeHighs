@@ -298,6 +298,15 @@ def _large_bitmap(page):
     return False
 
 
+def coverage_note(text):
+    items=_items(text)
+    possible=sum(1 for line in text.splitlines()[:500]
+                 if len(line)<512 and re.search(r"[a-zA-Z\u4e00-\u9fff].*(?:阳性|阴性|\d)",line) and not _items(line))
+    labels="、".join(x["indicator_name"] for x in items[:10])
+    return (f" · {len(items)} 项 {labels}" if items else "") + (
+        f" · {possible} 行可能未提取，请对照补录" if possible else "")
+
+
 def _read_pdf(data, deadline, on_page=None):
     reader = _pdf(data)
     pages, scores, notes = [], [], []
@@ -364,6 +373,7 @@ def _read_pdf(data, deadline, on_page=None):
         if length > MAX_TEXT:
             raise ReportError("PDF 文字过多，请拆分后上传或手动录入")
         if text.strip():
+            notes[-1] += coverage_note(text)
             pages.append(text.strip())
     if not pages:
         raise ReportError("PDF 没有可提取的文字或有效指标，请上传清晰报告或手动录入")
@@ -390,5 +400,5 @@ def read_report(file_url, file_type, on_page=None):
             text, score, transform = _ocr(image, deadline)
             if not text:
                 raise ReportError("图片未识别出清晰文字，请手动录入")
-            return text, score, [f"图片 OCR（{transform}）"]
+            return text, score, [f"图片 OCR（{transform}）"+coverage_note(text)]
     return _read_pdf(data, deadline, on_page)

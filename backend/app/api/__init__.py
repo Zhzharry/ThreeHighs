@@ -52,6 +52,7 @@ from .mine.resources import (
     MeSettingsResource,
 )
 from .reports.resources import (
+    OriginalResource,
     ReportDetailResource,
     ReportHistoryResource,
     ReportIndicatorsResource,
@@ -65,13 +66,26 @@ from .fitness.resources import register as register_fitness
 from .fitness.training import register as register_training
 from .monitoring.resources import register as register_monitoring
 
+from .fitness.progress import ProgressResource, PhotoResource
+from .monitoring.review import ReviewResource
+from .daily.summary import SummaryResource
+from .nutrition.smart import ParseResource, LabelResource, TemplatesResource
+from .mine.account import AccountResource
+
 api_bp = Blueprint("api", __name__, url_prefix="/api/v1")
 api = Api(api_bp)
+api.add_resource(ProgressResource, "/fitness/progress")
+api.add_resource(PhotoResource, "/fitness/photo")
 register_fitness(api)
 register_training(api)
+api.add_resource(ReviewResource, "/monitoring/review")
 register_monitoring(api)
+api.add_resource(SummaryResource, "/daily-records/summary")
 
 api.add_resource(HealthResource, "/health")
+api.add_resource(ParseResource, "/nutrition/parse")
+api.add_resource(LabelResource, "/nutrition/label")
+api.add_resource(TemplatesResource, "/nutrition/templates")
 api.add_resource(NutritionResource, "/nutrition/resolve")
 
 api.add_resource(WechatLoginResource, "/auth/wechat-login")
@@ -84,7 +98,9 @@ api.add_resource(DailyRecordsResource, "/daily-records")
 api.add_resource(DailyRecordResource, "/daily-records/<int:record_id>")
 api.add_resource(DailyVitalsResource, "/daily-records/<int:record_id>/vitals")
 api.add_resource(DailyTasksResource, "/daily-records/<int:record_id>/tasks")
-api.add_resource(DailyTasksGenerateResource, "/daily-records/<int:record_id>/tasks/generate")
+api.add_resource(
+    DailyTasksGenerateResource, "/daily-records/<int:record_id>/tasks/generate"
+)
 api.add_resource(DailyTaskResource, "/daily-tasks/<int:task_id>")
 api.add_resource(DailyTaskTemplateCurrentResource, "/daily-task-templates/current")
 api.add_resource(DailyMealsResource, "/daily-records/<int:record_id>/meals")
@@ -99,14 +115,18 @@ api.add_resource(ReportRecognizeResource, "/reports/<int:report_id>/recognize")
 api.add_resource(ReportProgressResource, "/reports/<int:report_id>/progress")
 api.add_resource(ReportHistoryResource, "/reports/history")
 api.add_resource(ReportIndicatorsResource, "/reports/<int:report_id>/indicators")
+api.add_resource(OriginalResource, "/reports/<int:report_id>/original")
 api.add_resource(ReportDetailResource, "/reports/<int:report_id>")
 
 api.add_resource(AiQuickQuestionsResource, "/ai/quick-questions")
 api.add_resource(AiContextTodayResource, "/ai/context/today")
 api.add_resource(AiConversationsResource, "/ai/conversations")
-api.add_resource(AiConversationMessagesResource, "/ai/conversations/<int:conversation_id>/messages")
+api.add_resource(
+    AiConversationMessagesResource, "/ai/conversations/<int:conversation_id>/messages"
+)
 api.add_resource(AiConversationResource, "/ai/conversations/<int:conversation_id>")
 
+api.add_resource(AccountResource, "/me/account")
 api.add_resource(MeProfileResource, "/me/profile")
 api.add_resource(MeAvatarResource, "/me/avatar")
 api.add_resource(MeAvatarFileResource, "/me/avatar/files/<string:filename>")
@@ -126,5 +146,9 @@ api.add_resource(AdminFoodsResource, "/admin/foods")
 api.add_resource(AdminFoodResource, "/admin/foods/<int:food_id>")
 api.add_resource(AdminFoodsBatchDeleteResource, "/admin/foods/batch-delete")
 api.add_resource(AdminAnnouncementsResource, "/admin/announcements")
-api.add_resource(AdminAnnouncementResource, "/admin/announcements/<int:announcement_id>")
-api.add_resource(AdminAnnouncementsBatchPublishResource, "/admin/announcements/batch-publish")
+api.add_resource(
+    AdminAnnouncementResource, "/admin/announcements/<int:announcement_id>"
+)
+api.add_resource(
+    AdminAnnouncementsBatchPublishResource, "/admin/announcements/batch-publish"
+)

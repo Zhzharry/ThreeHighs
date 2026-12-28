@@ -9,6 +9,10 @@
       <text class="link" wx:if="{{date !== today}}" bindtap="changeDate" data-date="{{today}}">回今天</text>
       <text class="link" bindtap="monitor">三高记录 ›</text>
     </view>
+    <view wx:if="{{tab !== 2 && !loading && !form && !error}}" class="row datebar">
+      <text class="link" bindtap="repeatLast">复用最近训练</text>
+      <navigator class="link" url="/pages/review/index?date={{date}}">进步与围度 ›</navigator>
+    </view>
     <view class="empty" wx:if="{{loading}}">正在读取记录…</view>
     <view class="card empty" wx:elif="{{error}}">{{error}}<view class="link" bindtap="refresh">重新加载</view></view>
 
@@ -61,7 +65,7 @@
       </view>
       <view class="card" wx:else>
         <view class="title">自由训练</view>
-        <button class="primary" bindtap="start">＋ 开始训练</button>
+        <button class="primary" bindtap="start">＋ 记录力量训练</button>
         <view class="chips cardio">
           <text class="chip" data-type="walk" bindtap="start">步行</text><text class="chip" data-type="run" bindtap="start">跑步</text>
           <text class="chip" data-type="cycle" bindtap="start">骑行</text><text class="chip" data-type="swim" bindtap="start">游泳</text>
@@ -150,24 +154,34 @@
       </view>
     </block>
 
-    <block wx:elif="{{overview && tab === 2}}">
+    <view wx:elif="{{overview && tab === 2}}" class="history-panel">
       <view class="card">
-        <view class="row"><text class="title">查询训练</text><text class="link" bindtap="clearFilter">重置为 30 天</text></view>
-        <view class="row space">
-          <picker class="grow" mode="date" value="{{filter.start}}" end="{{today}}" data-key="filter.start" bindchange="input"><view class="box">{{filter.start}} ﹀</view></picker>
-          <text class="muted">至</text>
-          <picker class="grow" mode="date" value="{{filter.end}}" end="{{today}}" data-key="filter.end" bindchange="input"><view class="box">{{filter.end}} ﹀</view></picker>
+        <view class="row">
+          <text class="title">训练历史</text>
+          <text class="link" bindtap="clearFilter">重置为 30 天</text>
         </view>
-        <input class="box space" value="{{filter.exercise}}" data-key="filter.exercise" bindinput="input" confirm-type="search" bindconfirm="search" placeholder="完整动作名，留空查看全部"/>
-        <button class="primary" bindtap="search" loading="{{searching}}" disabled="{{searching}}">查询</button>
+        <view class="history-ranges space">
+          <view wx:for="{{historyRanges}}" wx:key="*this" class="chip {{historyDays === item && !filterOpen ? 'on' : ''}}" data-days="{{item}}" bindtap="selectHistoryRange">{{item}} 天</view>
+          <view class="chip {{filterOpen || !historyDays ? 'on' : ''}}" bindtap="toggleFilter">{{filterOpen ? '取消' : '筛选'}}</view>
+        </view>
+        <view wx:if="{{filterOpen}}" class="space">
+          <picker mode="date" value="{{filter.start}}" end="{{today}}" data-key="filter.start" bindchange="input">
+            <view class="field">开始日期<text>{{filter.start}} ﹀</text></view>
+          </picker>
+          <picker mode="date" value="{{filter.end}}" start="{{filter.start}}" end="{{today}}" data-key="filter.end" bindchange="input">
+            <view class="field">结束日期<text>{{filter.end}} ﹀</text></view>
+          </picker>
+          <input class="history-exercise space" value="{{filter.exercise}}" data-key="filter.exercise" bindinput="input" confirm-type="search" bindconfirm="search" maxlength="100" placeholder="完整动作名，留空查看全部"/>
+          <button class="primary" bindtap="search">查询</button>
+        </view>
       </view>
-      <block wx:if="{{summary}}">
-        <view class="banner">
+      <view class="banner" wx:if="{{summary && total}}">
           <view class="eyebrow">{{applied.start}} 至 {{applied.end}} · {{applied.exercise || '全部动作'}}</view>
           <view class="headline">{{summary.count}} 次训练 · {{summary.duration_min}} 分钟</view>
           <view>{{summary.volume_kg}} kg 容量 · {{summary.sets_count}} 组</view>
           <view class="eyebrow space">净消耗 {{summary.active_kcal}} kcal · 总消耗 {{summary.gross_kcal}} kcal</view>
-        </view>
+      </view>
+      <block wx:if="{{summary}}">
         <view class="card" wx:if="{{prs.length}}">
           <view class="row" bindtap="togglePR"><text class="title">个人纪录 PR</text><text class="link">{{showPR ? '收起' : '展开'}} · {{prs.length}} 项</text></view>
           <view class="muted">{{history.length < total ? '仅统计已加载的 ' + history.length + ' 次训练，请加载更多' : '所选范围内，按动作、器械和模式分别取单组最佳值'}}</view>
@@ -183,12 +197,19 @@
             </view>
           </block>
         </view>
-        <view class="empty" wx:if="{{!total}}">所选范围内没有匹配的训练</view>
+        <view class="card empty" wx:if="{{!total}}">
+          <view class="title">所选范围内没有匹配的训练</view>
+          <view class="muted space">{{applied.start}} 至 {{applied.end}} · {{applied.exercise || '全部动作'}}</view>
+          <view class="link space" wx:if="{{applied.exercise}}" bindtap="clearFilter">清除筛选，查看 30 天记录</view>
+          <view class="link space" wx:else data-i="0" bindtap="switchTab">去记录训练 ›</view>
+        </view>
         <view wx:for="{{history}}" wx:key="id" class="card" wx:for-item="work">
           <view bindtap="expand" data-i="{{index}}">
             <view class="row"><text class="muted">{{work.date}} · {{types[work.intensity]}}</text><text class="link">{{expanded === index ? '收起' : '详情'}}</text></view>
             <view class="title">{{work.name}}</view>
             <view class="space">{{work.duration_min}} 分钟 · {{work.sets_count}} 组 · {{work.volume_kg}} kg</view>
+            <view class="muted" wx:if="{{work.heart_rate}}">平均心率 {{work.heart_rate}} 次/分</view>
+            <view class="muted" wx:if="{{work.speed_kmh}}">{{work.speed_kmh}} km/h · 坡度 {{work.grade_pct}}%</view>
             <view class="muted">净消耗 {{work.active_kcal}} kcal <text wx:if="{{work.distance_km}}"> · {{work.distance_km}} km</text></view>
           </view>
           <block wx:if="{{expanded === index}}">
@@ -216,86 +237,174 @@
       <view class="empty" wx:if="{{searchError}}">{{searchError}}<view class="link" bindtap="moreHistory">重试</view></view>
       <view class="empty" wx:elif="{{searching}}">读取中…</view>
       <view class="link center" wx:elif="{{history.length < total}}" bindtap="moreHistory">加载更多 · {{history.length}} / {{total}}</view>
-    </block>
+      <view class="row space">
+        <text class="link" bindtap="repeatLast">复用最近训练</text>
+        <navigator class="link" url="/pages/review/index?date={{date}}">进步与围度 ›</navigator>
+      </view>
+    </view>
   </block>
 
   <block wx:elif="{{screen === 'editor'}}">
-    <view class="row">
+    <view class="row editor-header">
       <text class="title">{{plan ? '编辑周计划' : edit.id ? '编辑训练' : '记录训练'}}</text>
       <text class="link" bindtap="leaveEditor">{{plan ? '取消' : '存草稿并返回'}}</text>
     </view>
-    <view class="sticky">
-      <view class="row">
-        <text>{{plan ? '计划' : '已完成'}} {{stats.count}} 组 · {{stats.kg}} kg</text>
-        <text class="timer" wx:if="{{!plan && rest}}" data-seconds="0" bindtap="restAction">休息 {{rest}}　跳过</text>
-        <text class="timer" wx:elif="{{!plan}}" data-seconds="60" bindtap="restAction">休息 60 秒</text>
+    <view wx:if="{{plan}}" class="card">
+      <input class="name" value="{{edit.name}}" bindinput="editInput" data-key="name" placeholder="填写计划名称" maxlength="100"/>
+      <picker range="{{weekdays}}" value="{{edit.weekday - 1}}" data-key="weekday" bindchange="editInput"><view class="field">每周重复<text>{{weekdays[edit.weekday - 1]}} ›</text></view></picker>
+    </view>
+    <view wx:else class="session-head">
+      <view class="row session-pickers">
+        <picker class="grow" range="{{typeNames}}" value="{{typeIndex}}" bindchange="editInput" data-key="intensity">
+          <view class="pick-caption">训练类型</view>
+          <view class="pick-value">{{types[edit.intensity]}} ﹀</view>
+        </picker>
+        <picker class="grow" mode="date" value="{{edit.date}}" end="{{today}}" data-key="date" bindchange="editInput">
+          <view class="pick-caption">训练日期</view>
+          <view class="pick-value">{{edit.date === today ? '今天 ' : ''}}{{edit.date}} ﹀</view>
+        </picker>
+      </view>
+      <view class="row session-meta" wx:if="{{edit.name !== types[edit.intensity] || (!isCardio && (!edit.id || edit.useClock))}}">
+        <text class="grow">{{edit.name !== types[edit.intensity] ? edit.name : edit.useClock ? '整场计时' : '正在训练？'}}</text>
+        <text wx:if="{{edit.useClock && !isCardio}}" bindtap="jumpToDuration" class="clock-control">{{edit.runningSince ? '计时中 ' : edit.elapsedMs ? '已暂停 ' : '去计时 '}}{{elapsed}} ›</text>
+        <text wx:elif="{{!isCardio && !edit.id}}" class="clock-control" bindtap="sessionClock">{{edit.elapsedMs ? '继续计时' : '开始计时'}}</text>
       </view>
     </view>
-    <view class="card">
-      <input class="name" value="{{edit.name}}" bindinput="editInput" data-key="name" placeholder="{{plan ? '计划名称' : '训练名称'}}"/>
-      <picker wx:if="{{plan}}" range="{{weekdays}}" value="{{edit.weekday - 1}}" data-key="weekday" bindchange="editInput"><view class="field">每周重复<text>{{weekdays[edit.weekday - 1]}} ›</text></view></picker>
+    <view wx:if="{{!plan && rest}}" class="rest-banner row">
+      <text>组间休息　{{rest}}</text>
+      <text class="skip" data-seconds="0" bindtap="restAction">跳过休息 ›</text>
+    </view>
+
+    <block wx:if="{{plan || !isCardio || edit.exercises.length}}">
+      <view class="row work-heading">
+        <text class="title">{{plan ? '计划动作' : '训练动作'}}</text>
+        <text class="muted" wx:if="{{edit.exercises.length}}">{{edit.exercises.length}} 个动作 · {{plan ? '计划' : '已完成'}} {{stats.count}} 组</text>
+      </view>
+      <view wx:if="{{!edit.exercises.length}}" class="card first-move">
+        <view class="lead">先选一个动作</view>
+        <view class="muted">{{plan ? '设置每个动作练几组，每组做几次。有氧计划可以留空。' : '填好重量和次数，做完一组就点“完成”。'}}</view>
+        <view class="chips quick-moves">
+          <text wx:for="{{quickMoves}}" wx:key="name" class="chip" bindtap="addExercise" data-quick="{{index}}">＋ {{item.name}}</text>
+        </view>
+        <button class="primary" bindtap="openLibrary">从动作库选择或自定义</button>
+      </view>
       <block wx:else>
-        <picker mode="date" value="{{edit.date}}" end="{{today}}" data-key="date" bindchange="editInput"><view class="field">训练日期<text>{{edit.date}} ›</text></view></picker>
-        <picker range="{{typeNames}}" value="{{typeIndex}}" bindchange="editInput" data-key="intensity"><view class="field">训练类型<text>{{types[edit.intensity]}} ›</text></view></picker>
-        <view class="field">体重（kg）<input type="digit" value="{{edit.weight_kg}}" data-key="weight_kg" bindinput="editInput" placeholder="必填"/></view>
-        <view class="field">时长（分钟）<input type="number" value="{{edit.duration_min}}" data-key="duration_min" bindinput="editInput" placeholder="必填"/></view>
-        <view class="row session-clock">
-          <text class="bold">{{elapsed}}</text>
-          <text class="link" bindtap="sessionClock">{{edit.runningSince ? '暂停计时' : edit.elapsedMs ? '继续计时' : '开始计时'}}</text>
-          <text class="link" data-action="apply" bindtap="sessionClock">填入时长</text>
-        </view>
-        <view class="muted">整场计时含组间休息，离开页面仍继续。填入后暂停并取整到分钟，可手动调整。</view>
-        <view class="field">距离（km）<input type="digit" value="{{edit.distance_km}}" data-key="distance_km" bindinput="editInput" placeholder="选填"/></view>
-        <input class="box space" value="{{edit.note}}" data-key="note" bindinput="editInput" placeholder="训练备注（选填）"/>
-      </block>
-    </view>
-    <view class="row space"><text class="title">动作 · {{edit.exercises.length}}</text><text class="link" bindtap="openLibrary">＋ 选择或自定义</text></view>
-    <view class="muted">{{plan ? '填写计划组数和负重，训练时逐组勾选。有氧计划可留空，开始时选择训练类型。' : isCardio ? '纯有氧可直接保存，无需添加动作。' : '仅保存勾选的组。完成一组后自动开始休息，填 0 可关闭。'}}</view>
-    <view wx:for="{{edit.exercises}}" wx:for-item="ex" wx:for-index="i" wx:key="index" class="card">
-      <view class="row">
-        <input class="name grow" value="{{ex.name}}" data-i="{{i}}" data-key="name" bindinput="editInput" placeholder="动作名称"/>
-        <text class="link" data-i="{{i}}" data-from="edit" bindtap="favorite">☆ 收藏</text>
-        <text class="danger" data-i="{{i}}" data-action="remove" bindtap="exerciseAction">移除</text>
-      </view>
-      <view class="row">
-        <picker range="{{modeNames}}" value="{{modeIndexes[ex.mode]}}" bindchange="editInput" data-i="{{i}}" data-key="mode"><view class="link">{{modes[ex.mode]}} ﹀</view></picker>
-        <input class="equipment" value="{{ex.equipment}}" data-key="equipment" data-i="{{i}}" bindinput="editInput" placeholder="器械（选填）"/>
-      </view>
-      <view class="setrow muted">
-        <text class="seq">组</text>
-        <text wx:if="{{ex.mode !== 'timed'}}">{{ex.mode === 'per_side' ? '每侧' : ex.mode === 'assisted' ? '辅助' : ex.mode === 'bodyweight' ? '附加' : '重量'}}kg</text>
-        <text>{{ex.mode === 'timed' ? '秒数' : '次数'}}</text><text>休息秒</text>
-        <text class="check" wx:if="{{!plan}}">完成</text><text class="more">详情</text>
-      </view>
-      <block wx:for="{{ex.sets}}" wx:for-item="s" wx:for-index="j" wx:key="index">
-        <view class="setrow {{s.done ? 'checked' : ''}}">
-          <text class="seq">{{j + 1}}</text>
-          <input wx:if="{{ex.mode !== 'timed'}}" type="digit" value="{{s.weight_kg}}" bindinput="editInput" data-key="weight_kg" data-i="{{i}}" data-j="{{j}}" placeholder="—"/>
-          <input wx:if="{{ex.mode === 'timed'}}" type="number" value="{{s.seconds}}" bindinput="editInput" data-key="seconds" data-i="{{i}}" data-j="{{j}}" placeholder="秒"/>
-          <input wx:else type="number" value="{{s.reps}}" bindinput="editInput" data-key="reps" data-i="{{i}}" data-j="{{j}}" placeholder="次"/>
-          <input type="number" value="{{s.rest_seconds}}" bindinput="editInput" data-key="rest_seconds" data-i="{{i}}" data-j="{{j}}" placeholder="—"/>
-          <view wx:if="{{!plan}}" class="check tick" bindtap="exerciseAction" data-action="done" data-i="{{i}}" data-j="{{j}}">{{s.done ? '✓' : '○'}}</view>
-          <view class="more link" data-action="details" data-i="{{i}}" data-j="{{j}}" bindtap="exerciseAction">{{s.expanded ? '收' : '···'}}</view>
-        </view>
-        <view wx:if="{{s.expanded}}" class="tint">
-          <block wx:if="{{ex.mode === 'timed'}}">
-            <view class="field">负重（kg）<input type="digit" value="{{s.weight_kg}}" data-key="weight_kg" data-i="{{i}}" data-j="{{j}}" bindinput="editInput" placeholder="选填，不计容量"/></view>
-            <view class="field">次数<input type="number" value="{{s.reps}}" data-key="reps" data-i="{{i}}" data-j="{{j}}" bindinput="editInput" placeholder="选填"/></view>
-          </block>
-          <view wx:if="{{ex.mode !== 'timed'}}" class="field">用时（秒）<input type="number" value="{{s.seconds}}" data-key="seconds" data-i="{{i}}" data-j="{{j}}" bindinput="editInput" placeholder="选填"/></view>
-          <view class="field">用力程度 RPE<input type="digit" value="{{s.rpe}}" data-key="rpe" data-i="{{i}}" data-j="{{j}}" bindinput="editInput" placeholder="1–10，选填"/></view>
-          <view class="row"><input class="grow" value="{{s.note}}" data-key="note" data-i="{{i}}" data-j="{{j}}" bindinput="editInput" placeholder="组备注（选填）"/>
-            <text class="danger" bindtap="exerciseAction" data-action="delete" data-i="{{i}}" data-j="{{j}}">删除本组</text>
+        <view wx:if="{{!plan}}" class="muted">{{edit.id ? '点“已完成”可取消这一组。只保存标记完成的组。' : '每做完一组点“完成”。点“更多”可调整休息时间。'}}</view>
+        <view wx:for="{{edit.exercises}}" wx:for-item="ex" wx:for-index="i" class="card move-card" id="exercise-{{i}}">
+          <view class="row">
+            <input class="name grow" value="{{ex.name}}" data-i="{{i}}" data-key="name" bindinput="editInput" placeholder="动作名称"/>
+            <text class="link" data-i="{{i}}" data-from="edit" bindtap="favorite">☆ 收藏</text>
+            <text class="danger" data-i="{{i}}" data-action="remove" bindtap="exerciseAction">移除</text>
           </view>
+          <view class="row">
+            <picker range="{{modeNames}}" value="{{modeIndexes[ex.mode]}}" bindchange="editInput" data-i="{{i}}" data-key="mode"><view class="link">{{modes[ex.mode]}} ﹀</view></picker>
+            <input class="equipment" value="{{ex.equipment}}" data-key="equipment" data-i="{{i}}" bindinput="editInput" placeholder="器械（选填）"/>
+          </view>
+          <view class="mode-tip">{{modeTips[ex.mode]}}</view>
+          <view class="setrow muted">
+            <text class="seq">组</text>
+            <text wx:if="{{ex.mode !== 'timed'}}">{{ex.mode === 'per_side' ? '每侧' : ex.mode === 'assisted' ? '辅助' : ex.mode === 'bodyweight' ? '附加' : '重量'}}kg</text>
+            <text>{{ex.mode === 'timed' ? '秒数' : '次数'}}</text>
+            <text class="check" wx:if="{{!plan}}">本组</text><text class="more">详情</text>
+          </view>
+          <block wx:for="{{ex.sets}}" wx:for-item="s" wx:for-index="j">
+            <view class="setrow {{s.done ? 'checked' : ''}}">
+              <text class="seq">{{j + 1}}</text>
+              <input wx:if="{{ex.mode !== 'timed'}}" type="digit" value="{{s.weight_kg}}" bindinput="editInput" data-key="weight_kg" data-i="{{i}}" data-j="{{j}}" placeholder="—"/>
+              <input wx:if="{{ex.mode === 'timed'}}" type="number" value="{{s.seconds}}" bindinput="editInput" data-key="seconds" data-i="{{i}}" data-j="{{j}}" placeholder="秒"/>
+              <input wx:else type="number" value="{{s.reps}}" bindinput="editInput" data-key="reps" data-i="{{i}}" data-j="{{j}}" placeholder="次"/>
+              <view wx:if="{{!plan}}" class="check tick" bindtap="exerciseAction" data-action="done" data-i="{{i}}" data-j="{{j}}">{{s.done ? '✓ 已完成' : '完成'}}</view>
+              <view class="more link" data-action="details" data-i="{{i}}" data-j="{{j}}" bindtap="exerciseAction">{{s.expanded ? '收起' : '更多'}}</view>
+            </view>
+            <view wx:if="{{s.expanded}}" class="tint">
+              <view class="field">组后休息（秒）<input type="number" value="{{s.rest_seconds}}" data-key="rest_seconds" data-i="{{i}}" data-j="{{j}}" bindinput="editInput" placeholder="0 表示不休息"/></view>
+              <view class="muted" wx:if="{{!edit.id}}">完成这一组后自动倒计时，填 0 可关闭。</view>
+              <block wx:if="{{ex.mode === 'timed'}}">
+                <view class="field">负重（kg）<input type="digit" value="{{s.weight_kg}}" data-key="weight_kg" data-i="{{i}}" data-j="{{j}}" bindinput="editInput" placeholder="选填，不计容量"/></view>
+                <view class="field">次数<input type="number" value="{{s.reps}}" data-key="reps" data-i="{{i}}" data-j="{{j}}" bindinput="editInput" placeholder="选填"/></view>
+              </block>
+              <view wx:if="{{ex.mode !== 'timed'}}" class="field">用时（秒）<input type="number" value="{{s.seconds}}" data-key="seconds" data-i="{{i}}" data-j="{{j}}" bindinput="editInput" placeholder="选填"/></view>
+              <view class="field">用力程度 RPE<input type="digit" value="{{s.rpe}}" data-key="rpe" data-i="{{i}}" data-j="{{j}}" bindinput="editInput" placeholder="1–10，选填"/></view>
+              <view class="row"><input class="grow" value="{{s.note}}" data-key="note" data-i="{{i}}" data-j="{{j}}" bindinput="editInput" placeholder="组备注（选填）"/>
+                <text class="danger" bindtap="exerciseAction" data-action="delete" data-i="{{i}}" data-j="{{j}}">删除本组</text>
+              </view>
+            </view>
+          </block>
+          <view class="row copy-sets">
+            <button class="secondary" data-action="add" data-i="{{i}}" bindtap="exerciseAction">＋ 加一组</button>
+            <button wx:if="{{ex.sets.length === 1}}" class="secondary" data-action="addThree" data-i="{{i}}" bindtap="exerciseAction">＋ 再加 3 组</button>
+          </view>
+          <view class="muted center space">新组沿用上一组的数值，可单独修改。</view>
+        </view>
+        <button class="secondary" bindtap="openLibrary">＋ 添加其他动作</button>
+        <view class="row total-row">
+          <text>{{plan ? '预计' : '已完成'}}总重量 <text class="bold">{{stats.kg}} kg</text></text>
+          <text wx:if="{{!plan && !rest && !edit.id}}" class="link" data-seconds="60" bindtap="restAction">开始 60 秒休息</text>
         </view>
       </block>
-      <button class="secondary" data-action="add" data-i="{{i}}" bindtap="exerciseAction">＋ 再加一组</button>
+    </block>
+
+    <block wx:if="{{!plan}}">
+      <view class="row work-heading" id="session-duration">
+        <text class="title">{{isCardio ? '有氧记录' : '训练时长与体重'}}</text>
+        <text class="muted">用于估算热量</text>
+      </view>
+      <view class="card duration-card">
+        <view class="clock-choice">
+          <view class="{{!edit.useClock ? 'active' : ''}}" data-mode="manual" bindtap="durationMode">手动填写</view>
+          <view class="{{edit.useClock ? 'active' : ''}}" data-mode="clock" bindtap="durationMode">整场计时</view>
+        </view>
+        <view wx:if="{{!edit.useClock}}" class="entry-row">
+          <text class="grow">训练时长</text>
+          <input type="number" value="{{edit.duration_min}}" data-key="duration_min" bindinput="editInput" placeholder="必填"/>
+          <text class="unit">分钟</text>
+        </view>
+        <view wx:else class="clock-panel">
+          <view class="row">
+            <text class="clock-digits">{{elapsed}}</text>
+            <button class="primary" bindtap="sessionClock">{{edit.runningSince ? '暂停计时' : edit.elapsedMs ? '继续计时' : '开始计时'}}</button>
+          </view>
+          <view class="muted">{{clockMinutes > 0 ? '保存时按 ' + clockMinutes + ' 分钟计算，含组间休息。' : clockMinutes < 0 ? '计时超过一天，请手动填写时长。' : '从开始到暂停都计入时长，切换页面仍继续。'}}</view>
+          <view class="link" wx:if="{{clockMinutes > 0}}" data-action="apply" bindtap="sessionClock">填入 {{clockMinutes}} 分钟并手动调整 ›</view>
+        </view>
+        <view class="entry-row">
+          <text class="grow">训练时体重</text>
+          <input type="digit" value="{{edit.weight_kg}}" data-key="weight_kg" bindinput="editInput" placeholder="必填"/>
+          <text class="unit">kg</text>
+        </view>
+        <view wx:if="{{isCardio}}" class="entry-row">
+          <text class="grow">运动距离</text>
+          <input type="digit" value="{{edit.distance_km}}" data-key="distance_km" bindinput="editInput" placeholder="选填"/>
+          <text class="unit">km</text>
+        </view>
+        <view wx:if="{{isCardio && !edit.exercises.length}}" class="muted line">有氧训练只需填写时长和体重。</view>
+      </view>
+      <view class="card workout-options">
+        <view class="row" bindtap="toggleOptions">
+          <view class="grow">
+            <view class="bold">更多信息</view>
+            <view class="muted">{{edit.heart_rate ? '心率 ' + edit.heart_rate + ' 次/分' : '心率'}}{{edit.intensity === 'walk' || edit.intensity === 'run' ? '、坡度' : ''}}、名称和备注</view>
+          </view>
+          <text class="link">{{optionsOpen ? '收起 ︿' : '展开 ﹀'}}</text>
+        </view>
+        <block wx:if="{{optionsOpen}}">
+          <view class="field">训练名称<input value="{{edit.name}}" data-key="name" maxlength="100" bindinput="editInput" placeholder="必填"/></view>
+          <view class="field">平均心率（次/分）<input type="number" value="{{edit.heart_rate}}" data-key="heart_rate" bindinput="editInput" placeholder="选填"/></view>
+          <view wx:if="{{edit.intensity==='walk' || edit.intensity==='run'}}" class="field">坡度（%）<input type="digit" value="{{edit.grade_pct}}" data-key="grade_pct" bindinput="editInput" placeholder="选填，需有距离"/></view>
+          <input class="box space" value="{{edit.note}}" data-key="note" bindinput="editInput" maxlength="500" placeholder="训练备注（选填）"/>
+          <button wx:if="{{isCardio && !edit.exercises.length}}" class="secondary" bindtap="openLibrary">＋ 添加训练动作（选填）</button>
+        </block>
+      </view>
+    </block>
+    <view class="save-area">
+      <view class="muted center" wx:if="{{saveHint}}">{{saveHint}}</view>
+      <view class="muted center" wx:elif="{{!plan && edit.useClock && clockMinutes <= 0}}">{{clockMinutes < 0 ? '请改用手动填写时长' : '请先开始计时'}}</view>
+      <view class="muted center" wx:elif="{{stats.pending}}">将保存 {{stats.count}} 组，另有 {{stats.pending}} 组未完成</view>
+      <button class="primary" bindtap="saveEdit" disabled="{{busy || !!saveHint || (!plan && edit.useClock && clockMinutes <= 0)}}" loading="{{busy}}">{{plan ? '保存周计划' : edit.id ? '保存修改' : '保存本次训练'}}</button>
     </view>
-    <button wx:if="{{edit.exercises.length}}" class="secondary" bindtap="openLibrary">＋ 添加动作</button>
-    <button class="primary" bindtap="saveEdit" disabled="{{busy}}" loading="{{busy}}">{{plan ? '保存周计划' : edit.id ? '保存修改' : '完成并保存训练'}}</button>
   </block>
   <block wx:elif="{{screen === 'library'}}">
-    <view class="row"><text class="title">选择动作</text><text class="link" bindtap="closeLibrary">返回编辑 · {{edit.exercises.length}} 项</text></view>
+    <view class="row library-bar"><text class="title">选择动作</text><text class="link" bindtap="closeLibrary">{{edit.exercises.length ? '完成选择（' + edit.exercises.length + '）' : '返回训练'}}</text></view>
     <input class="box space" value="{{query}}" bindinput="filterLibrary" placeholder="搜索动作或器械"/>
     <view class="chips space">
       <text wx:for="{{groups}}" wx:key="*this" class="chip {{item === group ? 'on' : ''}}" data-group="{{item}}" bindtap="filterLibrary">{{item}}</text>

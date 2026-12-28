@@ -36,6 +36,8 @@ class Workout(db.Model):
     active_kcal = db.Column(db.Numeric(9, 2), nullable=False)
     created_at = db.Column(db.DateTime, nullable=False, default=_now)
     updated_at = db.Column(db.DateTime, nullable=False, default=_now, onupdate=_now)
+    grade_pct = db.Column(db.Numeric(5, 2))
+    heart_rate = db.Column(db.Integer)
 
 
 class WorkoutPlan(db.Model):

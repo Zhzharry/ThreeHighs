@@ -8,8 +8,12 @@ const { createInterface } = require("node:readline")
 
 const root = resolve(__dirname, "..")
 const mini = resolve(root, "frontend/miniprogram")
+// Explicit opt-in only. The online test sends one synthetic public food question.
+const cloudAI = process.argv.includes("--cloud-ai")
+const mockAI = process.argv.includes("--mock-ai")
+assert.ok(!(cloudAI && mockAI), "请选择一种测试模式")
 const fixture = String.raw`
-import logging, secrets, sys, threading, tempfile
+import logging, secrets, sys, threading, tempfile, json, os
 uploads = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
 from werkzeug.serving import make_server
 from app import create_app
@@ -26,6 +30,45 @@ class TestConfig(Config):
     WECHAT_LOGIN_MODE = "mock"
     WECHAT_MOCK_OPENID = "native-flow-test"
     RATELIMIT_STORAGE_URI = "memory://"
+
+if os.getenv("TEST_CHAT_STUB") == "1":
+    import app.services.coach as coach
+    TestConfig.DEEPSEEK_API_KEY = "stub"
+    class MockConnection:
+        count = 0
+        status = 200
+
+        def __init__(self, host, **kwargs):
+            assert host == "api.deepseek.com"
+
+        def request(self, method, path, body, headers):
+            MockConnection.count += 1
+            assert MockConnection.count <= 2
+            assert (method, path) == ("POST", "/chat/completions")
+            prompt = json.loads(json.loads(body)["messages"][-1]["content"])
+            if MockConnection.count == 1:
+                assert prompt["问题"] == "150克米饭热量"
+                assert "195" in prompt["本地搜索结果"][0]["内容"]
+                assert set(prompt["本地搜索结果"][0]) == {"来源","内容"}
+                assert "最近对话" not in prompt
+            else:
+                assert prompt["问题"] == "我会生病嘛？"
+                assert prompt["最近对话"] == [{"问题":"150克米饭热量","回答":"估算为 195 kcal。"}]
+                assert prompt["本地搜索结果"] == []
+                assert prompt["允许使用个人记录"] is False
+
+        def getresponse(self):
+            return self
+
+        def read(self, size):
+            return json.dumps({"usage":{"total_tokens":54},"choices":[
+                {"message":{"content":"估算为 195 kcal。" if MockConnection.count == 1 else "你最近有什么担心的事吗？"},"finish_reason":"stop"}
+            ]}).encode()
+
+        def close(self):
+            pass
+
+    coach.HTTPSConnection = MockConnection
 
 logging.getLogger("werkzeug").setLevel(logging.ERROR)
 with make_server("127.0.0.1", 0, create_app(TestConfig), threaded=True) as server:
@@ -71,6 +114,10 @@ function installWx(origin) {
       try {
         const target = new URL(url)
         assert.equal(target.origin, origin, "请求只能发往本次测试的 Flask 端口")
+        if (method === "POST" && target.pathname.endsWith("/messages") && (cloudAI || mockAI)) {
+          assert.equal(data.use_daily_context, false)
+          assert.ok(data.content === "150克米饭热量" || (mockAI && data.content === "我会生病嘛？"))
+        }
         assert.ok(target.pathname.startsWith("/api/v1/"))
         if (method === "GET") {
           for (const [key, value] of Object.entries(data)) target.searchParams.append(key, value)
@@ -144,21 +191,33 @@ async function training(date) {
     await page.onShow()
     assert.equal(page.data.error, "")
     assert.deepEqual(page.data.overview.training_dates, [])
+    await page.switchTab(event({ i: 2 }))
+    assert.equal(page.data.tab, 2)
+    assert.equal(page.data.searchError, "")
+    assert.equal(page.data.summary.count, 0)
+    assert.equal(page.data.filterOpen, false)
+    await page.selectHistoryRange(event({ days: 7 }))
+    assert.equal(page.data.historyDays, 7)
+    assert.equal(page.data.total, 0)
+    await page.switchTab(event({ i: 0 }))
     page.start(event())
     page.editInput(event({ key: "weight_kg" }, "72"))
     page.editInput(event({ key: "duration_min" }, "35"))
     page.openLibrary()
     const i = page.data.choices.findIndex(ex => ex.name === "高位下拉" && ex.mode === "per_side")
     assert.ok(i >= 0, "动作库缺少双侧高位下拉")
-    page.addExercise(event({ i }))
     page.closeLibrary()
+    const quick = page.data.quickMoves.findIndex(ex => ex.name === "高位下拉")
+    assert.ok(quick >= 0)
+    page.addExercise(event({quick}))
     page.editInput(event({ i: 0, j: 0, key: "weight_kg" }, "40"))
     page.editInput(event({ i: 0, j: 0, key: "reps" }, "8"))
-    // Each add copies the previous inputs. Leave the fifth set unchecked.
+    await page.exerciseAction(event({ i: 0, action:"addThree" }))
+    assert.deepEqual(page.data.stats, { kg:0, count:0, pending:4 })
     for (let j = 0; j < 4; j++) {
       await page.exerciseAction(event({ i: 0, j, action: "done" }))
-      await page.exerciseAction(event({ i: 0, action: "add" }))
     }
+    await page.exerciseAction(event({ i:0, action:"add" })) // Leave the fifth set unchecked.
     assert.deepEqual(page.data.stats, { kg: 2560, count: 4, pending: 1 })
     await page.saveEdit()
     assert.equal(page.data.error, "")
@@ -166,6 +225,17 @@ async function training(date) {
     assert.deepEqual(page.data.overview.training_dates, [date])
     const saved = onlyCall("POST", "/fitness/workouts").data
     checkWorkout(saved, date)
+    await page.switchTab(event({ i: 2 }))
+    page.toggleFilter()
+    page.input(event({ key: "filter.exercise" }, "高位下拉"))
+    await page.search()
+    assert.equal(page.data.summary.volume_kg, 2560)
+    assert.equal(page.data.history[0].id, saved.id)
+    await page.clearFilter()
+    assert.equal(page.data.historyDays, 30)
+    assert.equal(page.data.total, 1)
+    console.log("PASS 运动历史空列表、7 天范围、记录后动作查询和 30 天重置")
+    await page.switchTab(event({ i: 0 }))
 
     const before = calls.length
     await page.dayHistory()
@@ -266,7 +336,8 @@ async function reports(date, api) {
       const chat=(await api.createAiConversation({title:"核对报告",source:"manual",related_date:date})).data
       const answer=(await api.sendAiMessage(chat.conversation_id,{content:"我的报告异常",related_date:date,
         use_daily_context:true,retrieval_mode:"relevant"})).data
-      assert.equal(answer.retrieval.mode,"local_ranked")
+      assert.equal(answer.retrieval.mode,"local_tools")
+      assert.equal(answer.retrieval.items[0].source_id,String(id))
       assert.match(answer.assistant_message.content,/7[.]32/)
       assert.equal((await api.deleteReport(id)).code,0)
       console.log("PASS 小程序上传、OCR、页面回填、确认与删除",name)
@@ -274,9 +345,66 @@ async function reports(date, api) {
   } finally { page.onUnload() }
 }
 
+async function chat() {
+  const page = mount("ai")
+  await page.loadConversations()
+  assert.equal(page.data.historyHint, "暂无对话")
+  assert.equal(page.data.cloudReady, cloudAI || mockAI, "检查测试后端的 DeepSeek 配置")
+  page.createNewConversation()
+  page.setPrivate(event({}, false))
+  if (cloudAI || mockAI) page.setCloud(event({}, true))
+  const question = "150克米饭热量"
+  page.editDraftText(event({}, question))
+  await page.sendCurrentQuestion()
+  assert.equal(page.data.cloud, cloudAI || mockAI)
+  assert.equal(page.data.isSending, false)
+  assert.equal(page.data.messages.length, 2, lastToast)
+  const id = page.data.currentConversationId
+  const path = "/ai/conversations/" + id + "/messages"
+  const reply = onlyCall("POST", path).data
+  const message = page.data.messages[1]
+  assert.match(message.text, /195/)
+  if (cloudAI || mockAI) {
+    console.log(mockAI ? "模拟 DeepSeek" : "DeepSeek", reply.provider_status, "Tokens", reply.total_tokens)
+    if (mockAI) assert.equal(reply.total_tokens, 54)
+    assert.equal(reply.provider_status, "ok")
+    assert.equal(message.modeLabel, "DeepSeek · AI 生成")
+    assert.ok(reply.total_tokens > 0)
+    assert.doesNotMatch(message.text, /Tokens/i)
+    assert.match(message.evidence, /195/)
+    assert.equal(message.text,reply.assistant_message.content)
+    assert.doesNotMatch(message.text,/原始依据|DeepSeek 解读/)
+    if (mockAI) {
+      await page.sendQuestion("我会生病嘛？")
+      assert.match(page.data.messages.at(-1).text,/担心/)
+      assert.equal(page.data.messages.at(-1).modeLabel,"DeepSeek · AI 生成")
+      assert.equal(page.data.messages.at(-1).evidence,"")
+    }
+    page.setCloud(event({}, false))
+  } else {
+    assert.equal(reply.provider_status, undefined)
+    assert.equal(message.modeLabel, "本地资料")
+  }
+  const since = calls.length
+  await page.chooseQuestion(event({question}))
+  const local = onlyCall("POST", path, since).data
+  assert.equal(local.provider_status, undefined)
+  assert.equal(page.data.messages.at(-1).modeLabel, "本地资料")
+  const fresh = mount("ai")
+  await fresh.loadConversations()
+  assert.equal(fresh.data.chatRecords[0].id, id)
+  await fresh.openConversation(id)
+  assert.deepEqual(fresh.data.messages.map(m => m.text), page.data.messages.map(m => m.text))
+  assert.deepEqual(fresh.data.messages.map(m => m.modeLabel), page.data.messages.map(m => m.modeLabel))
+  assert.deepEqual(fresh.data.messages.map(m => m.evidence), page.data.messages.map(m => m.evidence))
+  console.log("PASS 小程序 AI 输入、195 kcal、授权状态、手动关闭后本地检索、重开会话回读")
+}
+
 async function run() {
   const server = spawn(resolve(root, ".venv/Scripts/python.exe"), ["-B", "-X", "utf8", "-c", fixture], {
-    cwd: resolve(root, "backend"), windowsHide: true, stdio: ["pipe", "pipe", "inherit"]
+    cwd: resolve(root, "backend"), windowsHide: true, stdio: ["pipe", "pipe", "inherit"],
+    env: { ...process.env, TEST_CHAT_STUB: mockAI ? "1" : "0",
+      DEEPSEEK_API_KEY: cloudAI ? process.env.DEEPSEEK_API_KEY || "" : "" }
   })
   const closed = once(server, "close")
   const lines = createInterface({ input: server.stdout })
@@ -295,10 +423,20 @@ async function run() {
     assert.equal(consent.code, 0, consent.message)
     onlyCall("POST", "/auth/wechat-login")
     onlyCall("PUT", "/me/consents")
+    await chat()
+    if (cloudAI || mockAI || process.argv.includes("--ai-only")) return
     // A past Beijing date also tests date propagation without a midnight race.
     const date = new Date(Date.now() + 8 * 3600000 - 86400000).toISOString().slice(0, 10)
     await training(date)
     await lipids(date)
+    const review=mount("review")
+    review.setData({date,days:7,values:{hip:93}})
+    await review.save()
+    await review.refresh()
+    assert.equal(review.data.info.body.details[0].metrics.hip,93)
+    assert.equal(review.data.info.training.records[0].volume,2560)
+    assert.ok(review.data.review.stats.find(x=>x.key==="tc"))
+    console.log("PASS 成长分析、围度保存、周报训练容量和血脂统计")
     await reports(date, api)
     await require("./test-web-algorithms.cjs")(port,storage.get("access_token"),date)
     for (const call of calls) {

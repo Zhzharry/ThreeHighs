@@ -191,6 +191,7 @@ function upload(path, filePath, formData = {}, canRetryAuth = true, version = co
 }
 
 module.exports = {
+  upload,
   onConsentLost,
   requireConsent,
   request,
@@ -217,11 +218,11 @@ module.exports = {
   markAlertRead: (alertId) => request(`/alerts/${alertId}/read`, { method: "PATCH" }),
   uploadReport: (filePath, source, reportDate) => upload("/reports/upload", filePath, {
     source,
-    report_date: reportDate
+    duplicate:"reject", report_date: reportDate
   }),
-  getReportHistory: () => request("/reports/history"),
+  getReportHistory: (page=1, q="", date="") => request(`/reports/history?page=${page}&q=${encodeURIComponent(q)}&date=${date}`),
   getReportDetail: (reportId) => request(`/reports/${reportId}`),
-  startReportRecognize: (reportId) => request(`/reports/${reportId}/recognize`, {
+  startReportRecognize: (reportId) => request(`/reports/${reportId}/recognize?background=1`, {
     method: "POST", timeout: runtimeConfig.RECOGNITION_TIMEOUT
   }),
   getReportProgress: (reportId) => request(`/reports/${reportId}/progress`),
@@ -231,10 +232,10 @@ module.exports = {
   deleteReport: (reportId) => request(`/reports/${reportId}`, { method: "DELETE" }),
   getQuickQuestions: () => request("/ai/quick-questions"),
   getAiContextToday: (date) => request(`/ai/context/today?date=${date}`),
-  getAiConversations: () => request("/ai/conversations"),
+  getAiConversations: (page=1) => request("/ai/conversations?page="+page),
   createAiConversation: (data) => request("/ai/conversations", { method: "POST", data }),
   getAiMessages: (conversationId) => request(`/ai/conversations/${conversationId}/messages`),
-  sendAiMessage: (conversationId, data) => request(`/ai/conversations/${conversationId}/messages`, { method: "POST", data }),
+  sendAiMessage: (conversationId, data) => request(`/ai/conversations/${conversationId}/messages`, { method: "POST", data,timeout:data.cloud_consent?35000:12000 }),
   getMineProfile: () => request("/me/profile"),
   updateMineProfile: (data) => request("/me/profile", { method: "PUT", data }),
   uploadMineAvatar: (filePath) => upload("/me/avatar", filePath),

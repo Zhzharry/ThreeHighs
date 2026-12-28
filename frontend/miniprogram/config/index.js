@@ -1,5 +1,5 @@
 const API_ORIGINS = {
-  develop: "http://127.0.0.1:15000",
+  develop: "http://127.0.0.1:46813",
   trial: "",
   release: ""
 }

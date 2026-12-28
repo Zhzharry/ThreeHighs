@@ -133,11 +133,11 @@ class DailyRepository:
         _, last_day = calendar.monthrange(month_start.year, month_start.month)
         start = date(month_start.year, month_start.month, 1)
         end = date(month_start.year, month_start.month, last_day)
-        from app.models import BodyMeasurement, HealthReading, Workout
+        from app.models import BodyMeasurement, HealthReading, Workout, MedicalReport, BodyDetail
 
         # One query even for a full month. A workout-only day must not create a diary.
         sources = (DailyRecord.record_date, BodyMeasurement.record_date,
-                   HealthReading.reading_date, Workout.record_date, HealthAlert.record_date)
+                   HealthReading.reading_date, Workout.record_date, BodyDetail.record_date, MedicalReport.report_date, HealthAlert.record_date)
         dates = db.union(*(
             db.select(col.label("day")).where(
                 col.class_.user_id == user_id, col.between(start, end)

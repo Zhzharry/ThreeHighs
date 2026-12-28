@@ -14,7 +14,6 @@ const nutrients = [
 ]
 const echarts = require("../../ec-canvas/echarts")
 
-let trendChart = null
 
 function chinaDay() {
   return new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10)
@@ -401,9 +400,11 @@ Page({
       this[seq] = (this[seq] || 0) + 1
     }
     this.originalIndicators = null
+    this.historySeq = (this.historySeq || 0)+1
+    this.summarySeq=(this.summarySeq||0)+1
+    this.setData({summaryDay:null,recipes:[],showRecipes:false,mealText:"",serving:""})
     this.reportFile = null
     this.ocrRun = null
-    this.historySeq = (this.historySeq || 0) + 1
     this.noteDirty = false
     this.firstLoad = true
     this.setData({ ...initialDailyData(), consentState: "revoked", mealStatus: "" })
@@ -429,6 +430,9 @@ Page({
       this.refreshDay()
       this.loadReportHistory()
     }
+    clearInterval(this.reminderTimer)
+    this.reminderTimer=setInterval(()=>{if(this.data.selectedDate===chinaDay())this.loadSummary(chinaDay())},60000)
+    this.loadSummary(this.data.selectedDate)
     const resume = this.refreshCalendarOnShow && this.data.todayText === chinaDay()
     this.refreshCalendarOnShow = false
     this.checkDay()
@@ -457,6 +461,7 @@ Page({
     this.midnightTimer = setTimeout(() => this.checkDay(), delay + 100)
   },
   onHide() {
+    clearInterval(this.reminderTimer)
     this.consentCheck = null
     this.refreshCalendarOnShow = true
     clearTimeout(this.midnightTimer)
@@ -465,10 +470,10 @@ Page({
     this.setData({ consentState: "checking", chartReady: false })
   },
   disposeChart() {
-    if (trendChart) {
-      trendChart.dispose()
-      trendChart = null
-    }
+    this.chartInit = null
+    const chart = this.trendChart
+    this.trendChart = null
+    if (chart) chart.dispose()
   },
   refreshDay() {
     todayText = chinaDay()
@@ -481,28 +486,56 @@ Page({
     this.initTrendChart()
   },
   initTrendChart() {
-    if (this.data.consentState !== "ready" || this.data.activePanel !== "trend" || trendChart) return
+    const { consentState, activePanel, trendPoints, trendLoading, trendError } = this.data
+    if (this.disposed || consentState !== "ready" || activePanel !== "trend" || this.trendChart ||
+        this.chartInit || trendLoading || trendError || !trendPoints.length) return
     const component = this.selectComponent("#vitals-trend-chart")
     if (!component) return
+    const request = this.chartInit = {}
     component.init((canvas, width, height, dpr) => {
-      trendChart = echarts.init(canvas, null, { width, height, devicePixelRatio: dpr })
-      canvas.setChart(trendChart)
+      // The selector callback can arrive after switching panels or tabs.
+      if (this.chartInit !== request) return
+      this.chartInit = null
+      if (!canvas || !width || !height) return
+      this.trendChart = echarts.init(canvas, null, { width, height, devicePixelRatio: dpr })
+      canvas.setChart(this.trendChart)
       this.setData({ chartReady: true })
       this.renderTrendChart()
-      return trendChart
+      return this.trendChart
     })
   },
   renderTrendChart() {
-    if (!trendChart) return
-    if (!this.data.trendPoints.length) {
-      trendChart.clear()
-      return
-    }
-    trendChart.setOption(trendOption(this.data.trendPoints), true)
+    if (this.trendChart) this.trendChart.setOption(trendOption(this.data.trendPoints), true)
+  },
+  async loadSummary(date) {
+    const seq=this.summarySeq=(this.summarySeq||0)+1
+    if(this.data.summaryDay?.date!==date)this.setData({summaryDay:null})
+    if (!api.request || date>chinaDay()) return
+    try {
+      const r=await api.request("/daily-records/summary?date="+date)
+      if (seq!==this.summarySeq || this.data.selectedDate!==date || this.data.consentState!=="ready") return
+      if(r.code===0){
+        const alerts=r.data.alerts||[]
+        this.setData({summaryDay:r.data,...(this.data.currentRecordId?{"records.alerts":alerts.map(a=>({
+          id:a.id,title:a.title,content:a.description||a.content,riskLevel:a.risk_level,isRead:a.is_read
+        }))}:{})})
+        if(date===chinaDay() && (r.data.notify||r.data.due&&this.data.completionRate<100)){
+          const key=date+":"+r.data.notify+":"+r.data.due
+          if(key!==this.lastTip){this.lastTip=key;wx.showToast({title:r.data.notify?"有未读健康提醒":"记得完成今日打卡",icon:"none"})}
+        }
+      }
+    } catch (_) { if(seq===this.summarySeq) this.setData({summaryDay:{error:true}}) }
+  },
+  inspectEvent(e) {
+    const id=e.currentTarget.dataset.id
+    if(!id || this.data.reportEditMode || this.data.records.isRecognizing) return
+    this.setData({activePanel:"report"})
+    this.loadReportDetail(id)
   },
   loadDailyRecord(date) {
+    this.loadSummary(date)
     const sequence = this.recordSequence = (this.recordSequence || 0) + 1
-    this.setData({ loadingRecord: true, recordError: "" })
+    this.setData({ recipes:[],showRecipes:false,loadingRecord: true, recordError: "" })
     const requestTask = date === todayText ? api.getTodayRecord() : api.getDailyRecord(date)
     return requestTask.then(response => {
       if (sequence !== this.recordSequence) return
@@ -606,6 +639,7 @@ Page({
     })
   },
   loadMeals(recordId, afterWrite = false) {
+    if(afterWrite)this.loadSummary(this.data.selectedDate)
     const seq = this.mealSeq = (this.mealSeq || 0) + 1
     if (afterWrite) this.setData({ "records.nutritionInsights": [] })
     this.setData({ "records.nutrition": [], "records.macros": [], "records.meals": [], mealStatus: "正在读取饮食记录…" })
@@ -678,7 +712,8 @@ Page({
   loadTrendData(range = this.data.trendRange) {
     const requestSequence = (this.trendRequestSequence || 0) + 1
     this.trendRequestSequence = requestSequence
-    this.setData({ trendRange: range, trendLoading: true, trendError: "", trendPoints: [], "records.trendBars": [] })
+    this.disposeChart()
+    this.setData({ trendRange: range, chartReady: false, trendLoading: true, trendError: "", trendPoints: [], "records.trendBars": [] })
     api.getVitalsTrend(range).then((response) => {
       if (requestSequence !== this.trendRequestSequence) return
       if (response.code !== 0) throw new Error(response.message || "趋势数据加载失败")
@@ -695,12 +730,12 @@ Page({
       this.setData({
         trendRange: range, trendPoints: hasBars || hasOther ? points : [],
         "records.trendBars": bars, "records.hasTrendBars": hasBars
-      }, () => this.renderTrendChart())
+      })
     }).catch((error) => {
       if (requestSequence !== this.trendRequestSequence) return
-      this.setData({ trendPoints: [], trendError: error.message || "趋势数据加载失败" }, () => this.renderTrendChart())
+      this.setData({ trendPoints: [], trendError: error.message || "趋势数据加载失败" })
     }).finally(() => {
-      if (requestSequence === this.trendRequestSequence) this.setData({ trendLoading: false })
+      if (requestSequence === this.trendRequestSequence) this.setData({ trendLoading: false }, () => this.initTrendChart())
     })
   },
   retryTrendData() {
@@ -726,18 +761,39 @@ Page({
       if (seq === this.forecastSeq) this.setData({ predictionNote: "无法获取估计，请稍后重试", "records.predictionList": [], "records.predictionMetrics": [] })
     })
   },
-  loadReportHistory() {
-    api.getReportHistory().then((response) => {
+  setExamDate(e){this.setData({examDate:e.detail.value})},
+  filterReports(e) {
+    this.setData({ [e.currentTarget.dataset.key]: e.detail.value || "" })
+    this.loadReportHistory()
+  },
+  loadOlderReports() { return this.loadReportHistory(this.data.reportPage + 1) },
+  viewOriginal() {
+    const id = this.data.records.selectedReport.reportId
+    const fail = () => wx.showToast({title:"无法打开原件",icon:"none"})
+    const pdf = this.data.records.selectedReport.type === "PDF"
+    wx.downloadFile({url: api.getRuntimeConfig().apiBaseUrl + "/reports/"+id+"/original",
+      header:{Authorization:"Bearer "+wx.getStorageSync("access_token")},fail,
+      success: r => {
+        if (r.statusCode !== 200) return fail()
+        if (pdf) wx.openDocument({filePath:r.tempFilePath,fileType:"pdf",fail})
+        else wx.previewImage({urls:[r.tempFilePath],fail})
+      }})
+  },
+  loadReportHistory(page=1) {
+    const seq = this.historySeq = (this.historySeq || 0)+1
+    return api.getReportHistory(page, this.data.reportKeyword, this.data.reportDay).then((response) => {
+      if (seq !== this.historySeq) return
       if (response.code !== 0) return
 
       this.setData({
-        "records.uploadHistory": response.data.items.map((item) => ({
+        reportPage:page, hasMoreReports:page * response.data.page_size < response.data.total,
+        "records.uploadHistory": (page===1 ? [] : this.data.records.uploadHistory).concat(response.data.items.map((item) => ({
           id: item.id,
           name: item.file_name,
           type: item.file_name.endsWith(".pdf") ? "PDF" : "图片",
           time: item.report_date,
           status: reportLabels[item.status] || item.status
-        }))
+        })))
       })
 
       if (response.data.items[0] && !this.data.records.hasReportFile && !this.data.reportEditMode) {
@@ -794,7 +850,11 @@ Page({
   editReportIndicator(event) {
     const index = Number(event.currentTarget.dataset.index)
     const field = event.currentTarget.dataset.field
-    this.setData({ [`records.reports[${index}].${field}`]: event.detail.value })
+    const rows = this.data.records.reports.map((r,i)=>i!==index ? r : {
+      ...r, [field]:event.detail.value, indicatorCode:field==="name"?"":r.indicatorCode,
+      status:"unknown", statusIndex:0, result:indicatorLabels[0], riskLevel:"low"
+    })
+    this.setData(indicatorPatch(rows))
   },
   changeReportStatus(event) {
     const index = Number(event.currentTarget.dataset.index)
@@ -816,7 +876,7 @@ Page({
       status: item.status,
       risk_level: item.status === "normal" ? "low" : item.riskLevel === "high" ? "high" : "medium"
     }))
-    if (!items.length || items.some(i => !i.status || i.status === "unknown")) return wx.showToast({ title: "请补全指标和状态", icon: "none" })
+    if (!items.length || items.some(i => !i.indicator_name || !i.value)) return wx.showToast({ title: "请补全指标和状态", icon: "none" })
     this.setData({ isSavingReport: true })
     return api.updateReportIndicators(reportId, items).then((response) => {
       if (response.code !== 0) throw new Error(response.message)
@@ -839,6 +899,8 @@ Page({
       if (response.code !== 0) throw new Error(response.message)
       this.setData({ currentReportDetail: response.data, "records.selectedReport.status": "已确认", "records.selectedReport.state": "completed", "records.selectedReport.preview": response.data.summary })
       this.loadReportHistory()
+      this.loadSummary(this.data.selectedDate)
+      this.loadCalendarMarks(this.data.selectedDate)
       wx.showToast({ title: "报告已确认", icon: "success" })
     }).catch((error) => wx.showToast({ title: error.message || "确认失败", icon: "none" }))
   },
@@ -858,6 +920,8 @@ Page({
           "records.selectedReport": { name: "暂未选择报告图片", type: "图片", size: "-", source: "待选择", status: "未上传", confidence: "待计算", preview: "点击上传框选择报告图片或直接拍照" }
         })
         this.loadReportHistory()
+        this.loadSummary(this.data.selectedDate)
+        this.loadCalendarMarks(this.data.selectedDate)
         wx.showToast({ title: "报告已删除", icon: "success" })
       }).catch((error) => wx.showToast({ title: error.message || "删除失败", icon: "none" }))
     } })
@@ -887,7 +951,7 @@ Page({
     }
     const meta = getCalendarMeta(date)
     this.cancelMealEdit()
-    this.setData({ selectedDate: date, showCalendarModal: false, calendarTitle: meta.title,
+    this.setData({ selectedDate: date, mealText:"", serving:"", recipes:[], showRecipes:false, showCalendarModal: false, calendarTitle: meta.title,
       calendarLunar: meta.lunar, completionRate: 0, currentRecordId: null,
       vitalForm: emptyVitals(), "records.meals": [], "records.nutrition": [], "records.macros": [], "records.nutritionInsights": [], monthSummary: [] })
     this.loadDailyRecord(date)
@@ -999,6 +1063,74 @@ Page({
       this.setData({ [`records.alerts[${index}].isRead`]: true })
       wx.showToast({ title: "已标记为已读", icon: "success" })
     }).catch((error) => wx.showToast({ title: error.message || "操作失败", icon: "none" }))
+  },
+  async receiveMeal(draft){
+    if(this.data.showMealForm || this.noteDirty || this.data.taskDirty)return wx.showToast({title:"先保存当前编辑",icon:"none"})
+    if(this.data.selectedDate!==chinaDay()||!this.data.currentRecordId){
+      this.setData({selectedDate:chinaDay()})
+      await this.loadDailyRecord(chinaDay())
+    }
+    if(this.data.currentRecordId && this.data.selectedDate===chinaDay()){
+      this.setData({activePanel:"diet"})
+      this.useDraft(draft)
+    }
+  },
+  mealTextInput(e){this.setData({mealText:e.detail.value})},
+  useDraft(draft){
+    if(!draft?.foods?.length || this.data.showMealForm) return
+    this.openMealForm({mealType:draft.meal_type||"extra",firstFood:draft.foods[0],otherFoods:draft.foods.slice(1)})
+  },
+  async parseMeal(){
+    const date=this.data.selectedDate
+    try{
+      const r=await api.request("/nutrition/parse",{method:"POST",data:{text:this.data.mealText}})
+      if(r.code!==0)throw new Error(r.message)
+      if(date===this.data.selectedDate)this.useDraft(r.data)
+    }catch(e){wx.showToast({title:e.message||"解析失败",icon:"none"})}
+  },
+  servingInput(e){this.setData({serving:e.detail.value})},
+  scanLabel(){
+    const serving=this.data.serving||""
+    const date=this.data.selectedDate
+    wx.chooseMedia({mediaType:["image"],count:1,success:async r=>{
+      wx.showLoading({title:"读取营养标示",mask:true})
+      try{
+        const res=await api.upload("/nutrition/label",r.tempFiles[0].tempFilePath,{serving})
+        if(res.code!==0)throw new Error(res.message)
+        if(date===this.data.selectedDate){
+          this.useDraft({foods:[res.data.food]})
+          wx.showModal({title:"核对营养数据",content:"已按 "+res.data.food.amount+" 换算，请核对原包装单位并修改食品名。之后手填营养项不会随重量自动调整。",showCancel:false})
+        }
+      }catch(e){wx.showModal({title:"请核对标签",content:e.message||"识别失败",showCancel:false})}
+      finally{wx.hideLoading()}
+    }})
+  },
+  async loadRecipes(){
+    const date=this.data.selectedDate
+    try{
+      const r=await api.request("/nutrition/templates?date="+date)
+      if(r.code!==0) throw new Error(r.message)
+      if(date!==this.data.selectedDate || this.data.consentState!=="ready") return
+      const recipes=[...r.data.templates.map(t=>({...t,saved:true})),...r.data.recent.map(t=>({...t,name:(t.yesterday?"昨天":t.date)+" "+t.meal_name}))]
+      this.setData({recipes:recipes.map(t=>({...t,label:t.foods.map(f=>f.name).join("、")})),showRecipes:true})
+    }catch(e){wx.showToast({title:e.message||"读取失败",icon:"none"})}
+  },
+  reuseMeal(e){this.useDraft(this.data.recipes[e.currentTarget.dataset.index]);this.setData({showRecipes:false})},
+  forgetRecipe(e){
+    const id=e.currentTarget.dataset.id
+    wx.showModal({title:"移除这份收藏？",success:async r=>{
+      if(r.confirm)try{const res=await api.request("/nutrition/templates?id="+id,{method:"DELETE"});if(res.code!==0)throw Error(res.message);this.loadRecipes()}catch(e){wx.showToast({title:"移除失败",icon:"none"})}
+    }})
+  },
+  favoriteMeal(e){
+    const id=e.currentTarget.dataset.id
+    wx.showModal({title:"收藏为菜谱或套餐",editable:true,placeholderText:"输入名称",success:async r=>{
+      if(!r.confirm)return
+      try{
+        const ret=await api.request("/nutrition/templates",{method:"POST",data:{meal_id:Number(id),name:r.content}})
+        wx.showToast({title:ret.code===0?"已收藏":ret.message,icon:"none"})
+      }catch(_){wx.showToast({title:"收藏失败",icon:"none"})}
+    }})
   },
   toggleMealForm() {
     if (this.data.showMealForm) this.cancelMealEdit()
@@ -1289,7 +1421,7 @@ Page({
     })
 
     const uploadSource = reportType === "PDF" ? "pdf" : source === "拍照" ? "camera" : "album"
-    return api.uploadReport(filePath, uploadSource, this.data.selectedDate).then((response) => {
+    return api.uploadReport(filePath, uploadSource, this.data.examDate||this.data.selectedDate).then((response) => {
       if (response.code !== 0) {
         this.setData({
           "records.selectedReport.status": "上传失败",
@@ -1364,21 +1496,18 @@ Page({
     this.setData({ "records.isRecognizing": true, "records.ocrProgress": 0,
       "records.ocrProgressStyle": "width: 0%;", "records.selectedReport.status": "识别中",
       "records.selectedReport.preview": "正在读取报告，请稍候" })
-    const poll = async () => {
-      try {
-        const resp = await api.getReportProgress(id)
-        if (!this.data.records.isRecognizing || this.data.records.selectedReport.reportId !== id || this.disposed) return
-        if (resp.code === 0) {
-          this.setData(reportProgress(resp.data))
-        }
-      } catch (_) { /* Final status is returned by the recognition request. */ }
-      if (!this.disposed && this.data.records.isRecognizing) this.ocrTimer = setTimeout(poll, 900)
-    }
-    this.ocrTimer = setTimeout(poll, 450)
     try {
-      const resp = await api.startReportRecognize(id)
+      let resp = await api.startReportRecognize(id)
+      const until=Date.now()+310000
+      while(resp.code===0 && ["recognizing","extracting"].includes(resp.data.status)){
+        if(this.disposed || id!==this.data.records.selectedReport.reportId)return
+        this.setData(reportProgress(resp.data))
+        if(Date.now()>until)throw Error("请稍后刷新报告")
+        await new Promise(resolve=>setTimeout(resolve,900))
+        resp=await api.getReportProgress(id)
+      }
       if (resp.code !== 0) throw new Error(resp.message)
-      if (this.disposed) return
+      if (this.disposed || id!==this.data.records.selectedReport.reportId) return
       this.setData(reportProgress(resp.data))
       const success = resp.data.status === "review_pending"
       wx.showToast({ title: success ? "请核对识别结果" : "未识别，可手动录入", icon: "none" })
@@ -1394,6 +1523,7 @@ Page({
     }
   },
   onUnload() {
+    clearInterval(this.reminderTimer)
     this.disposed = true
     this.consentCheck = null
     this.unsubscribeConsent?.()

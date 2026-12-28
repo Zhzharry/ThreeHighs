@@ -14,6 +14,10 @@
     <button class="calendar-close" wx:if="{{selectedDate !== todayText}}" bindtap="backToday">回今天</button>
   </view>
 
+  <view class="row section">
+    <navigator class="section-title" url="/pages/review/index?date={{selectedDate}}">周报与月报 ›</navigator>
+    <navigator class="section-title" url="/pages/fitness/index?date={{selectedDate}}">训练与减脂 ›</navigator>
+  </view>
   <view class="calendar-card">
     <view class="calendar-head">
       <text class="section-title">记录日历</text>
@@ -97,9 +101,28 @@
     <text>{{recordError}}</text><button class="button" bindtap="retryRecord">重新加载</button>
   </view>
   <block wx:elif="{{activePanel === 'overview'}}">
+    <view class="section" wx:if="{{summaryDay}}">
+      <text wx:if="{{summaryDay.error}}">当天汇总暂时无法读取，请刷新</text>
+      <block wx:else>
+        <view class="section-head"><text class="section-title">当日能量</text><text class="section-note">千卡 · 运动为估算</text></view>
+        <view class="card"><view class="row">
+          <text>摄入 {{summaryDay.intake == null ? '—' : summaryDay.intake}}</text>
+          <text>运动 {{summaryDay.active}}</text>
+          <text>差额 {{summaryDay.balance == null ? '—' : summaryDay.balance}}</text>
+        </view><text class="section-note">确认全天餐食并填写基础消耗后显示差额</text></view>
+        <view wx:if="{{summaryDay.due && completionRate < 100}}" class="alert-row">已到提醒时间，记得完成当天记录</view>
+        <block wx:if="{{!currentRecordId}}"><view class="alert-row" wx:for="{{summaryDay.alerts}}" wx:key="id">{{item.title}} · {{item.description}}</view></block>
+        <view wx:if="{{summaryDay.events.length}}" class="list">
+          <view wx:for="{{summaryDay.events}}" wx:key="index" class="list-row" data-id="{{item.report_id}}" bindtap="inspectEvent">
+            <text class="meal-name">{{item.time || '当日'}}　{{item.title}}</text>
+            <text class="meal-text">{{item.detail}} {{item.report_id ? ' ›' : ''}}</text>
+          </view>
+        </view>
+      </block>
+    </view>
     <view class="section" wx:if="{{!currentRecordId}}">
       <view class="card empty-record-card">
-        <text class="empty-record-title">这一天还没有健康记录</text>
+        <text class="empty-record-title">这一天尚未创建每日表单</text>
         <text class="empty-record-desc">创建后可以补录血压、血糖、体重、饮食和心情。历史待办仅供查看。</text>
         <button class="button save-button" loading="{{isCreatingRecord}}" disabled="{{!canCreateRecord || isCreatingRecord}}" bindtap="createSelectedRecord">{{canCreateRecord ? '开始补录' : '未来日期暂不可补录'}}</button>
       </view>
@@ -235,6 +258,18 @@
         <text class="section-title">三餐记录</text>
         <text class="section-note" wx:if="{{currentRecordId}}">已记 {{records.meals.length}} 餐</text>
       </view>
+      <view class="card" wx:if="{{currentRecordId && !showMealForm}}">
+        <input placeholder="早餐两个鸡蛋、150克米饭" value="{{mealText}}" bindinput="mealTextInput" bindconfirm="parseMeal" maxlength="500"/>
+        <input type="digit" placeholder="拍营养表前填食用克数或毫升数，默认 100" value="{{serving}}" bindinput="servingInput"/>
+        <view class="row section"><text class="meal-name" bindtap="parseMeal">解析这餐</text><text class="meal-name" bindtap="scanLabel">拍营养表</text><text class="meal-name" bindtap="loadRecipes">收藏与最近</text></view>
+        <block wx:if="{{showRecipes}}">
+          <text wx:if="{{!recipes.length}}">还没有可复用的餐食</text>
+          <view class="list-row" wx:for="{{recipes}}" wx:key="index">
+            <view data-index="{{index}}" bindtap="reuseMeal">{{item.name}} · {{item.label}}　复用 ›</view>
+            <text wx:if="{{item.saved}}" data-id="{{item.id}}" bindtap="forgetRecipe">移除收藏</text>
+          </view>
+        </block>
+      </view>
       <button wx:if="{{!showMealForm}}" class="button" disabled="{{!currentRecordId || savingMeal}}" bindtap="toggleMealForm">{{currentRecordId ? '＋ 补充一餐' : '请先在概览创建当日记录'}}</button>
       <view wx:else class="card meal-form" id="meal-editor">
         <view class="row">
@@ -309,6 +344,7 @@
           <view class="row">
             <text class="meal-name">{{item.name}}</text>
             <view class="meal-actions">
+              <button class="meal-edit" data-id="{{item.id}}" bindtap="favoriteMeal">收藏</button>
               <button class="meal-edit" disabled="{{showMealForm || savingMeal}}" data-id="{{item.id}}" bindtap="editMeal">编辑</button>
               <button class="meal-delete" disabled="{{showMealForm || savingMeal}}" data-id="{{item.id}}" bindtap="deleteMeal">删除</button>
             </view>
@@ -333,7 +369,6 @@
         <view class="trend-range-tabs"><text class="trend-range {{trendRange === '7d' ? 'active' : ''}}" data-range="7d" bindtap="switchTrendRange">7天</text><text class="trend-range {{trendRange === '30d' ? 'active' : ''}}" data-range="30d" bindtap="switchTrendRange">30天</text></view>
       </view>
       <view class="card echarts-card">
-        <ec-canvas id="vitals-trend-chart" canvas-id="vitals-trend-chart" ec="{{ec}}"></ec-canvas>
         <view class="trend-chart-state" wx:if="{{trendLoading}}">
           <view class="trend-loading-dot"></view>
           <text>正在加载趋势数据</text>
@@ -346,6 +381,7 @@
           <text>当前范围暂无健康指标记录</text>
           <text class="trend-state-hint">完成血压、血糖记录后会自动生成趋势</text>
         </view>
+        <ec-canvas wx:else id="vitals-trend-chart" canvas-id="vitals-trend-chart" ec="{{ec}}"></ec-canvas>
       </view>
       <view class="card trend-fallback" wx:if="{{!chartReady && !trendLoading && !trendError && trendPoints.length}}">
         <view class="legend-row">
@@ -400,7 +436,8 @@
   <block wx:if="{{activePanel === 'report'}}">
     <view class="section">
       <view class="section-head">
-        <text class="section-title">上传体检报告</text>
+        <picker mode="date" end="{{todayText}}" bindchange="setExamDate" value="{{examDate || selectedDate}}"><text class="section-title">体检日 {{examDate || selectedDate}} ▾</text></picker>
+        <text wx:if="{{records.selectedReport.reportId}}" bindtap="viewOriginal">对照原件 ›</text>
         <text class="section-note">图片 / PDF</text>
       </view>
       <view class="upload-dropzone" bindtap="toggleUploadOptions">
@@ -482,6 +519,7 @@
       </view>
       <view class="report-action-grid" wx:if="{{records.selectedReport.reportId && !records.isRecognizing}}">
         <button wx:if="{{records.selectedReport.state !== 'completed'}}" class="button button-secondary" disabled="{{isSavingReport}}" bindtap="toggleReportEdit">{{reportEditMode ? '取消修改' : '手动录入 / 纠错'}}</button>
+        <text class="empty-record-desc">已提取 {{records.reports.length}} 项，可能遗漏。请对照原件补录。修改后保存将按可解析的参考范围重新判断，其余请手动核对。</text>
         <button wx:if="{{reportEditMode}}" class="button button-secondary" bindtap="addIndicator">新增指标</button>
         <button class="button" wx:if="{{reportEditMode}}" loading="{{isSavingReport}}" bindtap="saveReportCorrections">保存指标</button>
         <button class="button" wx:elif="{{records.selectedReport.state === 'review_pending'}}" bindtap="confirmCurrentReport" disabled="{{pendingIndicators > 0}}">{{pendingIndicators ? "请先核对状态" : "确认报告"}}</button>
@@ -492,8 +530,11 @@
     <view class="section">
       <view class="section-head">
         <text class="section-title">上传历史</text>
+        <picker mode="date" end="{{todayText}}" data-key="reportDay" bindchange="filterReports">{{reportDay || '按体检日筛选'}}</picker>
+        <text data-key="reportDay" bindtap="filterReports">全部</text>
       </view>
       <view class="list">
+        <input placeholder="输入报告文件名后按搜索" confirm-type="search" data-key="reportKeyword" bindconfirm="filterReports"/>
         <view class="list-row report-history-row" wx:for="{{records.uploadHistory}}" wx:key="id" data-id="{{item.id}}" bindtap="openReportDetail">
           <view class="row">
             <text class="meal-name">{{item.name}}</text>
@@ -502,6 +543,7 @@
           <text class="meal-text">{{item.type}} · {{item.time}}</text>
           <text class="history-action">查看详情 ›</text>
         </view>
+        <button wx:if="{{hasMoreReports}}" class="button button-secondary" bindtap="loadOlderReports">加载更多</button>
       </view>
     </view>
   </block>

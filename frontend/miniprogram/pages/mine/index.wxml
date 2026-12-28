@@ -66,11 +66,11 @@
     <button wx:if="{{settingsError}}" class="button button-secondary" bindtap="loadSettings">提醒设置加载失败，点击重试</button>
     <view wx:elif="{{settingValues}}" class="list settings-form">
       <view class="list-row menu-row">
-        <view><text class="menu-title">异常预警推送</text><text class="menu-desc">指标异常时接收提醒</text></view>
+        <view><text class="menu-title">应用内异常提醒</text><text class="menu-desc">指标异常时接收提醒</text></view>
         <switch color="#0f766e" checked="{{settingValues.alert_push_enabled}}" data-field="alert_push_enabled" bindchange="saveSettings" disabled="{{isSavingSettings}}" />
       </view>
       <view class="list-row menu-row">
-        <view><text class="menu-title">每日记录提醒</text><text class="menu-desc">按设定时间提醒健康打卡</text></view>
+        <view><text class="menu-title">每日记录提醒</text><text class="menu-desc">在小程序前台按时提醒打卡</text></view>
         <switch color="#0f766e" checked="{{settingValues.daily_record_reminder_enabled}}" data-field="daily_record_reminder_enabled" bindchange="saveSettings" disabled="{{isSavingSettings}}" />
       </view>
       <view class="list-row menu-row {{settingValues.daily_record_reminder_enabled ? '' : 'disabled-row'}}">

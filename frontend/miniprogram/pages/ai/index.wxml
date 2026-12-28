@@ -1,74 +1,10 @@
 <view class="page ai-page">
-  <view class="assistant-header">
-    <view class="assistant-avatar">
-      <text>AI</text>
-    </view>
-    <view class="assistant-info">
-      <text class="assistant-title">健康对话助手</text>
-      <text class="assistant-desc">从本地资料库检索，标明资料来源。仅供参考，不能替代诊断。</text>
-    </view>
-    <text class="online-pill">资料检索</text>
+  <view class="toolbar">
+    <view class="brand"><text class="mark">AI</text> 健康助手</view>
+    <button class="link" bindtap="toggleHistory" disabled="{{isSending || isOpening}}">{{showHistory ? '返回聊天' : '对话记录'}}</button>
+    <button class="link new" bindtap="createNewConversation" disabled="{{isSending}}">＋ 新对话</button>
   </view>
-
-  <view class="section compact-section">
-    <view class="section-head">
-      <text class="section-title">快捷提问</text>
-      <text class="section-note">点击即发送</text>
-    </view>
-    <scroll-view class="quick-scroll" scroll-x="true" show-scrollbar="false">
-      <view
-        class="quick-chip {{item === currentQuestion ? 'active' : ''}}"
-        wx:for="{{quickQuestions}}"
-        wx:key="*this"
-        data-question="{{item}}"
-        bindtap="chooseQuestion"
-      >
-        <text>{{item}}</text>
-      </view>
-    </scroll-view>
-  </view>
-
-  <view class="chat-panel">
-    <view class="chat-head">
-      <view>
-        <text class="chat-title">当前对话</text>
-        <text class="chat-subtitle">{{isOpening ? '正在打开对话…' : isSending ? '正在查找资料…' : '回复来自资料库'}}</text>
-      </view>
-      <button class="clear-button" disabled="{{isSending}}" bindtap="createNewConversation">新对话</button>
-    </view>
-
-    <scroll-view class="chat-list" scroll-y scroll-into-view="{{lastId}}">
-      <view wx:if="{{!messages.length && !isOpening}}" class="muted">选择快捷问题，或在下方输入问题。</view>
-      <view class="message-row {{item.role}}" wx:for="{{messages}}" wx:key="id" id="msg-{{item.id}}">
-        <view class="bubble-avatar {{item.role}}">
-          <text>{{item.role === 'user' ? '我' : 'AI'}}</text>
-        </view>
-        <view class="message-body">
-          <view class="message-meta">
-            <text>{{item.role === 'user' ? '我' : item.modeLabel || 'AI 助手'}}</text>
-            <text>{{item.time}}</text>
-          </view>
-          <view class="message-bubble {{item.role}}">
-            <text>{{item.text}}</text>
-          </view>
-        </view>
-      </view>
-    </scroll-view>
-
-    <view class="chat-input">
-      <input
-        class="real-chat-input"
-        value="{{draftText}}"
-        placeholder="输入你的健康问题"
-        maxlength="200" disabled="{{isSending || isOpening}}"
-        confirm-type="send"
-        bindinput="editDraftText"
-        bindconfirm="sendCurrentQuestion"
-      />
-      <button class="send-button" bindtap="sendCurrentQuestion" disabled="{{isSending || isOpening || !draftText}}">{{isSending ? '发送中' : '发送'}}</button>
-    </view>
-  </view>
-
+  <block wx:if="{{showHistory}}">
   <view class="section">
     <view class="section-head">
       <text class="section-title">对话记录</text>
@@ -84,11 +20,90 @@
         <text class="history-time">{{item.time}}</text>
       </view>
     </view>
+    <button wx:if="{{moreHistory}}" bindtap="nextHistory">加载更早会话</button>
   </view>
 
-  <view class="section">
+  </block>
+  <block wx:else>
+  <view wx:if="{{!messages.length && !isOpening}}" class="welcome">
+    <text class="welcome-title">今天想了解什么？</text>
+    <text class="welcome-sub">可以聊聊最近的感受，也可以查记录、算热量。</text>
+    <view class="quick-grid">
+      <view class="quick-chip" wx:for="{{quickQuestions}}" wx:key="*this"
+        data-question="{{item}}" bindtap="chooseQuestion">{{item}}</view>
+    </view>
+  </view>
+  <view class="chat-panel" id="chat-panel">
+    <view wx:if="{{isOpening}}" class="muted">正在打开对话…</view>
+    <view wx:if="{{messages.length}}" class="chat-list">
+      <view wx:if="{{messageStart}}" class="earlier" bindtap="showEarlier">查看更早的消息（{{messageStart}} 条）</view>
+      <block wx:for="{{messages}}" wx:key="id">
+        <view wx:if="{{index >= messageStart}}" class="message-row {{item.role}}" id="msg-{{item.id}}">
+          <view class="bubble-avatar {{item.role}}">
+            <text>{{item.role === 'user' ? '我' : 'AI'}}</text>
+          </view>
+          <view class="message-body">
+            <view class="message-meta">
+              <text>{{item.role === 'user' ? '我' : item.modeLabel || 'AI 助手'}}</text>
+              <text>{{item.time}}</text>
+            </view>
+            <view class="message-bubble {{item.role}}">
+              <text user-select="{{true}}">{{item.text}}</text>
+              <view wx:if="{{item.evidence}}" class="evidence" data-id="{{item.id}}" bindtap="toggleEvidence">
+                <text>{{item.expanded ? '收起依据  －' : '查看依据  ＋'}}</text>
+                <text wx:if="{{item.expanded}}" class="detail">{{item.evidence}}</text>
+              </view>
+              <view wx:if="{{item.needsRecords && !privateContext}}" class="evidence" data-id="{{item.id}}" bindtap="reviewSettings">调整设置后再问 ›</view>
+              <view wx:if="{{item.toDaily}}" class="evidence" bindtap="goDaily">去每日记录 ›</view>
+            </view>
+          </view>
+        </view>
+      </block>
+    </view>
+
+    <button wx:if="{{mealDraft}}" class="button" bindtap="openDraft">核对餐食草稿 ›</button>
+    <view id="chat-mode" class="mode-row" bindtap="toggleSettings">
+      <text class="mode">{{cloud ? '✦ DeepSeek 智能对话' : '本地问答'}}</text>
+      <text>{{privateContext ? '结合个人记录' : '不读取个人记录'}}　{{settingsOpen ? '收起 ︿' : '设置 ﹀'}}</text>
+    </view>
+    <view wx:if="{{settingsOpen}}" class="settings">
+      <block wx:if="{{cloudReady}}">
+        <view class="option" wx:if="{{cloudChoice}}">
+          <text>使用 DeepSeek</text>
+          <switch checked="{{cloud}}" disabled="{{isSending || isOpening}}" bindchange="setCloud" color="#0f766e"/>
+        </view>
+        <text class="explanation">开启后，每条问题都会发给 DeepSeek，并附上本地搜索结果和最近 3 轮已授权问答。没有资料也能聊。可随时关闭，请勿输入身份信息。</text>
+        <view class="choices" wx:if="{{!cloudChoice}}">
+          <button class="stay" bindtap="localOnly" disabled="{{isSending || isOpening}}">仅本地</button>
+          <button class="agree" bindtap="enableCloud" disabled="{{isSending || isOpening}}">开启智能对话</button>
+        </view>
+      </block>
+      <view wx:else class="explanation">当前使用本地资料，可查记录和食物热量。<text class="retry" bindtap="refreshHistory">重新检测</text></view>
+      <view class="option">
+        <text>结合个人记录</text>
+        <switch checked="{{privateContext}}" disabled="{{isSending || isOpening}}" bindchange="setPrivate" color="#0f766e"/>
+      </view>
+      <text class="explanation">{{cloud ? (privateContext ? '将发送与问题相关的健康记录摘要。' : '想查自己的数据？开启后，相关健康记录摘要也会发送给 DeepSeek。') : '本地问答不会将你的记录发送给 DeepSeek。'}}</text>
+    </view>
+    <view class="chat-input">
+      <input
+        class="real-chat-input"
+        value="{{draftText}}"
+        placeholder="{{messages.length ? '继续提问…' : '输入你的问题…'}}"
+        maxlength="2000" disabled="{{isSending || isOpening}}"
+        confirm-type="send"
+        bindinput="editDraftText"
+        bindconfirm="sendCurrentQuestion"
+      />
+      <button class="send-button" bindtap="sendCurrentQuestion" disabled="{{isSending || isOpening || !draftText}}">{{isSending ? '发送中' : '发送'}}</button>
+    </view>
+  </view>
+
+  <text class="disclaimer">回答仅供参考，不能替代医生诊断。</text>
+  <view class="today" wx:if="{{!messages.length}}" bindtap="toggleToday">{{showContext ? '收起今日指标 ︿' : '查看今日指标 ﹀'}}</view>
+  <view wx:if="{{showContext && !messages.length}}" class="section">
     <view class="section-head">
-      <text class="section-title">今日指标（演示）</text>
+      <text class="section-title">今日指标</text>
       <text class="section-note">来自每日记录</text>
     </view>
     <text wx:if="{{contextHint}}" class="muted">{{contextHint}}</text>
@@ -101,6 +116,8 @@
         </view>
       </view>
     </view>
+    <button wx:if="{{moreHistory}}" bindtap="nextHistory">加载更早会话</button>
   </view>
 
+  </block>
 </view>

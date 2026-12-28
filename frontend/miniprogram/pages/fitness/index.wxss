@@ -35,6 +35,18 @@
   box-shadow: 0 4rpx 10rpx rgba(16,91,80,.1);
 }
 .datebar { margin: 14rpx 6rpx -12rpx; }
+.history-ranges { display: flex; gap: 12rpx; }
+.history-ranges .chip { flex: 1; min-width: 0; padding: 16rpx 0; }
+.history-ranges .on { background: #0f766e; color: #fff; }
+.history-exercise {
+  display: block;
+  width: 100%;
+  padding: 0 18rpx;
+  background: #f1f6f5;
+  border-radius: 16rpx;
+  font-size: 26rpx;
+}
+.history-panel .empty { padding: 44rpx 24rpx; }
 .date, .bold { font-weight: 600; }
 .date { padding: 18rpx 0; }
 .title, .name { font-size: 32rpx; font-weight: 700; line-height: 46rpx; }
@@ -112,21 +124,70 @@
 .equipment { font-size: 26rpx; width: 35%; }
 .fitness input { height: 74rpx; box-sizing: border-box; }
 .box { background: #f1f6f5; border-radius: 16rpx; padding: 0 18rpx; line-height: 74rpx; font-size: 26rpx; }
-.sticky {
-  position: sticky;
-  top: 0;
-  z-index: 6;
-  background: #105c56;
+.editor-header { margin-bottom: 12rpx; }
+.session-head {
+  border-radius: 24rpx;
   color: #fff;
-  border-radius: 18rpx;
-  padding: 0 22rpx;
-  margin-top: 14rpx;
-  line-height: 84rpx;
-  font-weight: 600;
-  font-size: 26rpx;
+  background: linear-gradient(110deg,#0b5f59,#117e70);
+  padding: 22rpx 26rpx;
 }
-.timer { color: #d8ffae; }
-.session-clock { background:#eff9f6; border-radius:14rpx; padding:6rpx 16rpx; color:#087468; font-variant-numeric:tabular-nums; flex-wrap:wrap; }
+.session-pickers picker + picker {
+  border-left: 1rpx solid rgba(255,255,255,.26);
+  padding-left: 22rpx;
+  flex: 1.3;
+}
+.pick-caption { color: #c7ede6; font-size: 23rpx; }
+.pick-value { font-weight: 600; font-size: 28rpx; margin-top: 4rpx; }
+.session-meta {
+  margin-top: 16rpx;
+  border-top: 1rpx solid rgba(255,255,255,.24);
+  padding-top: 14rpx;
+  font-size: 25rpx;
+}
+.clock-control {
+  border: 1rpx solid rgba(255,255,255,.55);
+  border-radius: 30rpx; padding: 9rpx 22rpx;
+  font-weight: 600; flex-shrink: 0;
+}
+.rest-banner, .library-bar { position: sticky; top: 0; z-index: 3; }
+.library-bar { background: #f4f8f7; padding: 6rpx 0; }
+.rest-banner {
+  background: #d9f6e9; color: #075b50; font-weight: 600;
+  padding: 16rpx 22rpx; margin-top: 16rpx; border-radius: 18rpx;
+}
+.skip { font-size: 25rpx; }
+.work-heading { margin-top: 28rpx; margin-bottom: 12rpx; min-height: 54rpx; }
+.work-heading .link { padding: 8rpx 0; }
+.fitness .first-move, .fitness .duration-card, .fitness .move-card { margin-top: 14rpx; padding: 22rpx; }
+.first-move .lead { font-weight: 600; margin-bottom: 8rpx; }
+.quick-moves { margin-top: 20rpx; }
+.quick-moves .chip { flex: 1; padding: 16rpx 0; color: #08675e; font-weight: 600; }
+.fitness .first-move .primary { margin-top: 16rpx; }
+.mode-tip { color: #406961; font-size: 24rpx; line-height: 1.55; }
+.copy-sets button { flex: 1; }
+.total-row { margin: 12rpx 6rpx; font-size: 26rpx; }
+.clock-choice {
+  display: flex; border-radius: 18rpx; padding: 7rpx;
+  background: #edf4f2; color: #516662; margin-bottom: 8rpx;
+}
+.clock-choice > view { flex: 1; text-align: center; padding: 12rpx 0; font-size: 26rpx; }
+.entry-row { min-height: 96rpx; display: flex; align-items: center; }
+.entry-row + .entry-row { border-top: 1rpx solid #edf1f0; }
+.entry-row .unit { width: 68rpx; margin-left: 14rpx; font-size: 26rpx; color: #526a67; }
+.entry-row input {
+  background: #f1f6f5; height: 70rpx; text-align: right;
+  width: 190rpx; border-radius: 14rpx; padding: 0 20rpx;
+  font-weight: 600; font-size: 30rpx;
+}
+.clock-panel { padding: 18rpx 0; border-bottom: 1rpx solid #edf1f0; }
+.fitness .clock-panel button { width: 230rpx; line-height: 76rpx; margin: 0; }
+.clock-digits { font-weight: 700; font-size: 52rpx; color: #075b50; }
+.clock-panel .muted { margin-top: 12rpx; }
+.clock-panel .link { padding-bottom: 0; }
+.fitness .workout-options { padding: 22rpx; }
+.save-area { margin-top: 28rpx; }
+.fitness .save-area button { margin-top: 14rpx; }
+.fitness .save-area button[disabled] { background: #dfe8e6; color: #647572; }
 .setrow {
   display: flex;
   align-items: center;
@@ -138,10 +199,10 @@
 }
 .setrow > text, .setrow > input { flex: 1; width: 0; min-width: 0; }
 .setrow .seq { flex: 0 0 38rpx; }
-.setrow .check { flex: 0 0 76rpx; }
-.setrow .more { flex: 0 0 65rpx; }
+.setrow .check { flex: 0 0 122rpx; }
+.setrow .more { flex: 0 0 68rpx; font-size: 24rpx; }
 .setrow input { background: #f1f6f5; border-radius: 12rpx; height: 72rpx; }
-.tick { background: #e3efed; color: #50756d; line-height: 68rpx; font-size: 34rpx; border-radius: 12rpx; }
+.tick { background: #e3efed; color: #50756d; line-height: 72rpx; font-size: 24rpx; font-weight: 600; border-radius: 12rpx; }
 .checked { background: #ddf6ed; }
 .checked .tick { background: #0c8174; color: #fff; }
 .checked input { background: white; }

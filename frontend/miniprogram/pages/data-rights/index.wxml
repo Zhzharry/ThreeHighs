@@ -35,6 +35,7 @@
   <view class="section consent-section">
     <view class="section-head"><text class="section-title">健康数据授权</text><text class="consent-status {{consentComplete ? 'active' : 'inactive'}}">{{status}}</text></view>
     <text class="consent-desc">你可以随时撤回授权。撤回不会删除既有数据，也不影响查看协议和导出个人数据副本，但会停止新的健康数据处理。</text>
+    <button class="withdraw-button" bindtap="closeAccount">永久注销账号</button>
     <text wx:if="{{consentUpdatedAt}}" class="consent-time">最近变更：{{consentUpdatedAt}}</text>
     <button wx:if="{{consentComplete}}" class="withdraw-button" bindtap="withdrawConsent" loading="{{isWithdrawing}}" disabled="{{isWithdrawing || isExporting || isClearing}}">撤回健康数据授权</button>
     <button wx:elif="{{statusError}}" class="button reauthorize-button" bindtap="onShow">重新查询授权状态</button>

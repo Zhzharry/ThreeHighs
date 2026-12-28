@@ -4,6 +4,8 @@ from app.models.types import BIGINT
 
 class MedicalReport(db.Model):
     __tablename__ = "medical_reports"
+    __table_args__=(db.Index("ix_report_owner_day","user_id","report_date","id"),
+                    db.Index("ix_report_owner_digest","user_id","ocr_doc_id"))
 
     id = db.Column(BIGINT, primary_key=True, autoincrement=True)
     user_id = db.Column(BIGINT, db.ForeignKey("users.id"), nullable=False)

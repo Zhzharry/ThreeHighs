@@ -46,3 +46,6 @@ __all__ = [
     "UserSettings",
     "VitalRecord",
 ]
+
+from .progress import BodyDetail, MealTemplate, ReportJob
+__all__ += ["BodyDetail", "MealTemplate","ReportJob"]

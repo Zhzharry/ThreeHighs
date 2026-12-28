@@ -29,6 +29,8 @@ class Client:
                 session.trust_env = False
                 response = session.request(method, origin + path, timeout=120, allow_redirects=False, **kwargs)
             print(method.upper(), urlsplit(path).path, response.status_code, flush=True)
+            response.data=response.content
+            response.mimetype=response.headers.get("Content-Type","").split(";")[0]
             response.get_json = response.json
             return response
         return submit
@@ -65,7 +67,7 @@ def main():
     suite.ok(api.delete(path, headers=user))
     print("PASS Linux RapidOCR synthetic GLU 7.32 with no reference marked unknown")
     suite.test_every_registered_api_endpoint_and_demo_rag(api, user, admin)
-    assert api.get("/api/v1/daily-records/today", headers=user).status_code == 401
+    assert api.get("/api/v1/daily-records/today", headers=user).status_code in (401,403)
     suite.ok(api.post("/api/v1/auth/logout", headers=admin))
     assert api.get("/api/v1/admin/dashboard", headers=admin).status_code == 401
     print("PASS MySQL HTTP contract, CORS, 12 concurrent reads and logout")

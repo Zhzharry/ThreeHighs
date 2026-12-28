@@ -246,7 +246,7 @@ def test_invalid_window(client, query):
         {"time": "12:60"},
         {"time": "6:05"},
         {"context": []},
-        {"context": "random"},
+        {"context": "unsupported"},  # random is supported since V1.7
         {"glucose": None},
         {"pulse": False},
         {"pulse": 70.1},

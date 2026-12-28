@@ -1,0 +1,431 @@
+ThreeHighs V2.0 | 2026-12-22 | Windows | local synthetic tests
+
+v14  53 passed in 34.09s
+v14b  53 passed in 28.08s
+v15r1  109 passed in 16.54s
+v15r2  109 passed in 15.76s
+v16f1  140 passed in 12.76s
+v16f2  140 passed in 13.95s
+v17f1  73 passed in 45.26s
+v17f2  73 passed in 38.89s
+v18r1  26 passed in 9.65s
+v18r2  26 passed in 8.19s
+v19r1  64 passed in 15.26s
+v19r2  64 passed in 14.66s
+v20initial  18 passed in 14.67s
+final1  1 failed, 531 passed in 104.15s (0:01:44)
+final2  1 failed, 531 passed in 99.40s (0:01:39)
+reg1  532 passed in 110.52s (0:01:50)
+reg2  532 passed in 76.95s (0:01:16)
+release1  535 passed in 82.84s (0:01:22)
+release2  535 passed in 73.04s (0:01:13)
+
+accept1
+PASS 12 concurrent reads after initialization
+API coverage: 99 / 99 method-path pairs
+POST /api/v1/auth/wechat-login 200
+POST /api/v1/auth/admin-login 200
+GET /api/v1/daily-records/today 200
+GET /api/v1/daily-records/today 200
+GET /api/v1/daily-records/today 200
+GET /api/v1/daily-records/today 200
+GET /api/v1/daily-records/today 200
+GET /api/v1/daily-records/today 200
+GET /api/v1/daily-records/today 200
+GET /api/v1/daily-records/today 200
+GET /api/v1/daily-records/today 200
+GET /api/v1/daily-records/today 200
+GET /api/v1/daily-records/today 200
+GET /api/v1/daily-records/today 200
+GET /api/v1/daily-records/today 200
+GET /api/v1/health 200
+GET /api/v1/daily-records/today 200
+GET /api/v1/daily-records 200
+POST /api/v1/daily-records 201
+GET /api/v1/daily-records/calendar 200
+PATCH /api/v1/daily-records/102 200
+PATCH /api/v1/daily-records/102/vitals 200
+GET /api/v1/daily-records/102/tasks 200
+PATCH /api/v1/daily-tasks/1006 200
+POST /api/v1/daily-records/102/tasks/generate 200
+GET /api/v1/daily-task-templates/current 200
+PUT /api/v1/daily-task-templates/current 200
+POST /api/v1/nutrition/resolve 200
+GET /api/v1/daily-records/102/meals 200
+POST /api/v1/daily-records/102/meals 200
+GET /api/v1/daily-records/102/meals 200
+PUT /api/v1/meals/403 200
+DELETE /api/v1/meals/403 200
+PUT /api/v1/fitness/measurements 200
+PUT /api/v1/fitness/goal 200
+PUT /api/v1/fitness/plans 200
+GET /api/v1/fitness/plans 200
+POST /api/v1/fitness/workouts 201
+PUT /api/v1/fitness/workouts/1 200
+GET /api/v1/fitness/workouts 200
+PUT /api/v1/fitness/energy 200
+GET /api/v1/fitness/overview 200
+POST /api/v1/monitoring 201
+PUT /api/v1/monitoring/1 200
+GET /api/v1/monitoring 200
+GET /api/v1/me/data-export 200
+DELETE /api/v1/monitoring/1 200
+DELETE /api/v1/fitness/workouts/1 200
+DELETE /api/v1/fitness/measurements/2026-12-22 200
+DELETE /api/v1/fitness/goal 200
+GET /api/v1/trends/vitals 200
+GET /api/v1/predictions/vitals 200
+GET /api/v1/alerts 200
+PATCH /api/v1/alerts/501/read 200
+POST /api/v1/reports/upload 200
+GET /api/v1/daily-records/summary 200
+PUT /api/v1/fitness/progress 200
+GET /api/v1/fitness/progress 200
+POST /api/v1/fitness/photo 200
+GET /api/v1/fitness/photo 200
+DELETE /api/v1/fitness/photo 200
+POST /api/v1/nutrition/label 200
+POST /api/v1/nutrition/parse 200
+POST /api/v1/nutrition/templates 200
+GET /api/v1/nutrition/templates 200
+DELETE /api/v1/nutrition/templates 200
+GET /api/v1/monitoring/review 200
+GET /api/v1/reports/1/original 200
+POST /api/v1/reports/1/recognize 200
+GET /api/v1/reports/1/progress 200
+GET /api/v1/reports/1/progress 200
+GET /api/v1/reports/1/progress 200
+GET /api/v1/reports/history 200
+GET /api/v1/reports/1 200
+GET /api/v1/reports/1/indicators 200
+PUT /api/v1/reports/1/indicators 200
+PATCH /api/v1/reports/1 200
+GET /api/v1/ai/quick-questions 200
+GET /api/v1/ai/context/today 200
+POST /api/v1/ai/conversations 200
+POST /api/v1/ai/conversations/802/messages 200
+GET /api/v1/ai/conversations 200
+GET /api/v1/ai/conversations/802/messages 200
+POST /api/v1/ai/conversations/802/messages 400
+POST /api/v1/ai/conversations/802/messages 200
+GET /api/v1/ai/conversations/802/messages 200
+DELETE /api/v1/ai/conversations/802 200
+GET /api/v1/me/profile 200
+PUT /api/v1/me/profile 200
+POST /api/v1/me/avatar 200
+GET /api/v1/me/avatar/files/ad07d2b4bf4f45e2915dbc378b5b9e5b.jpg 200
+DELETE /api/v1/me/avatar 200
+PUT /api/v1/me/health-profile 200
+GET /api/v1/me/settings 200
+PUT /api/v1/me/settings 200
+GET /api/v1/me/consents 200
+PUT /api/v1/me/consents 200
+POST /api/v1/me/consents/withdraw 200
+GET /api/v1/me/data-export 200
+PUT /api/v1/me/consents 200
+GET /api/v1/admin/dashboard 200
+GET /api/v1/admin/users 200
+GET /api/v1/admin/users/1 200
+PUT /api/v1/admin/users/1 200
+GET /api/v1/admin/reports 200
+POST /api/v1/reports/upload 200
+POST /api/v1/reports/2/recognize 200
+PATCH /api/v1/admin/reports/2/review 200
+PATCH /api/v1/admin/reports/batch-review 200
+GET /api/v1/admin/foods 200
+POST /api/v1/admin/foods 200
+POST /api/v1/admin/foods 200
+PUT /api/v1/admin/foods/10003 200
+POST /api/v1/admin/foods/batch-delete 200
+DELETE /api/v1/admin/foods/10003 200
+GET /api/v1/admin/announcements 200
+POST /api/v1/admin/announcements 200
+POST /api/v1/admin/announcements 200
+PUT /api/v1/admin/announcements/11002 200
+PATCH /api/v1/admin/announcements/batch-publish 200
+DELETE /api/v1/admin/announcements/11002 200
+DELETE /api/v1/reports/1 200
+POST /api/v1/auth/logout 200
+POST /api/v1/auth/wechat-login 200
+DELETE /api/v1/me/account 200
+GET /api/v1/me/profile 403
+
+releaseA-compile
+PASS 两端动作库一致 46
+PASS JS, JSON, WXML, WXSS pages/daily/index
+PASS JS, JSON, WXML, WXSS pages/fitness/index
+PASS JS, JSON, WXML, WXSS pages/review/index
+PASS JS, JSON, WXML, WXSS pages/monitoring/index
+PASS JS, JSON, WXML, WXSS pages/ai/index
+PASS JS, JSON, WXML, WXSS pages/mine/index
+PASS JS, JSON, WXML, WXSS pages/consent/index
+PASS JS, JSON, WXML, WXSS pages/legal/index
+PASS JS, JSON, WXML, WXSS pages/data-rights/index
+PASS JS, JSON, WXML, WXSS ec-canvas/ec-canvas
+PASS app.wxss
+
+releaseA-pages
+PASS leap day, Monday-first grid, calendar marks and New Year
+PASS meal and daily nutrients distinguish missing, explicit zero and partial totals across foods
+PASS calendar-only refresh on return, preserves selected day and diary drafts across midnight
+PASS fallback chart keeps gaps for isolated diastolic, post-meal and missing days
+PASS upload and JSON consent loss, preview abort, one redirect and stale data after reauthorization
+PASS stale record and stale trend responses ignored
+PASS read-only history and task save with refreshed IDs
+PASS failed recognition offers manual correction
+PASS mineTest
+PASS consentTest
+PASS rightsTest
+PASS aiTest
+PASS monitoring JSON, handlers, WXML and WXSS
+PASS separate glucose contexts, lipids, flags, same-day exercise pairing and exclusions
+PASS manual-only CRUD, validation, null clearing, duplicate submit guard, confirmation and refetch
+PASS successful save followed by failed refresh retries GET only
+PASS paging, date range, stale responses, retry, empty and nullable records
+ℹ pass 15
+ℹ fail 0
+ℹ skipped 0
+ℹ pass 6
+ℹ fail 0
+ℹ skipped 0
+
+releaseA-native
+PASS 高位下拉 40 kg × 双侧 × 8 次 × 4 组 = 2560 kg，未完成组已排除
+PASS 化验血脂 TC、TG、LDL-C、HDL-C，保存刷新及重新打开后的历史与趋势
+PASS 成长分析、围度保存、周报训练容量和血脂统计
+PASS 小程序上传、OCR、页面回填、确认与删除 report.png
+PASS 小程序上传、OCR、页面回填、确认与删除 scanned.pdf
+PASS 小程序上传、OCR、页面回填、确认与删除 mixed.pdf
+PASS Web 30 天成长分析和围度保存回读
+PASS Web 页面函数 HTTP 联调，扫描 PDF 上传、回填、确认、删除、空预测和公开营养问答
+PASS 80 HTTP 请求，模拟微信登录、授权及页面读写
+
+diet1-food-mini
+PASS debounce, no default portion, editable estimates, full manual mode and clean multi-food POST
+PASS fuzzy candidate requires selection, recalculation with ID, rename and unconfirmed save
+PASS seven totals, history, mixed automatic, manual and legacy foods in one PUT
+PASS reorder, stale success/failure, manual switch, retry, validation, save failure, date and unload
+PASS stale history, unconfirmed and missing-portion totals, cancel and failed delete
+PASS incompatible automatic fields, malformed rows, empty meals and explicit legacy zeros
+
+diet1-food-web
+ℹ pass 5
+ℹ fail 0
+ℹ skipped 0
+
+diet1-native-nutrition
+PASS 米饭空份量不估算，100g 130 kcal，150g 195 kcal，手填覆盖为 0
+PASS 米饭饭未选时无估算，点选米饭携带候选 ID 重新计算
+PASS 整餐 POST 仅提交手填值和已确认 ID，刷新后两项食物、手填 0 和七项汇总一致
+PASS PUT 修改第二项份量，保留第一项手填 0，自动项由后端重算
+PASS 重新挂载原生页面按历史日期查询，删除后列表为空、七项待补，复查无残留
+PASS 跨会话撤权，40303 清除敏感视图，旧预览失效，返回前台先核验，有效时保留草稿
+PASS 原生端 60 次 HTTP 请求，含 1 次预期的 40303，第二会话独立撤权
+
+check1
+页面和 API 自检已通过。http://127.0.0.1:37002/ 仅自检
+
+accept2
+PASS 12 concurrent reads after initialization
+API coverage: 99 / 99 method-path pairs
+POST /api/v1/auth/wechat-login 200
+POST /api/v1/auth/admin-login 200
+GET /api/v1/daily-records/today 200
+GET /api/v1/daily-records/today 200
+GET /api/v1/daily-records/today 200
+GET /api/v1/daily-records/today 200
+GET /api/v1/daily-records/today 200
+GET /api/v1/daily-records/today 200
+GET /api/v1/daily-records/today 200
+GET /api/v1/daily-records/today 200
+GET /api/v1/daily-records/today 200
+GET /api/v1/daily-records/today 200
+GET /api/v1/daily-records/today 200
+GET /api/v1/daily-records/today 200
+GET /api/v1/daily-records/today 200
+GET /api/v1/health 200
+GET /api/v1/daily-records/today 200
+GET /api/v1/daily-records 200
+POST /api/v1/daily-records 201
+GET /api/v1/daily-records/calendar 200
+PATCH /api/v1/daily-records/102 200
+PATCH /api/v1/daily-records/102/vitals 200
+GET /api/v1/daily-records/102/tasks 200
+PATCH /api/v1/daily-tasks/1006 200
+POST /api/v1/daily-records/102/tasks/generate 200
+GET /api/v1/daily-task-templates/current 200
+PUT /api/v1/daily-task-templates/current 200
+POST /api/v1/nutrition/resolve 200
+GET /api/v1/daily-records/102/meals 200
+POST /api/v1/daily-records/102/meals 200
+GET /api/v1/daily-records/102/meals 200
+PUT /api/v1/meals/403 200
+DELETE /api/v1/meals/403 200
+PUT /api/v1/fitness/measurements 200
+PUT /api/v1/fitness/goal 200
+PUT /api/v1/fitness/plans 200
+GET /api/v1/fitness/plans 200
+POST /api/v1/fitness/workouts 201
+PUT /api/v1/fitness/workouts/1 200
+GET /api/v1/fitness/workouts 200
+PUT /api/v1/fitness/energy 200
+GET /api/v1/fitness/overview 200
+POST /api/v1/monitoring 201
+PUT /api/v1/monitoring/1 200
+GET /api/v1/monitoring 200
+GET /api/v1/me/data-export 200
+DELETE /api/v1/monitoring/1 200
+DELETE /api/v1/fitness/workouts/1 200
+DELETE /api/v1/fitness/measurements/2026-12-22 200
+DELETE /api/v1/fitness/goal 200
+GET /api/v1/trends/vitals 200
+GET /api/v1/predictions/vitals 200
+GET /api/v1/alerts 200
+PATCH /api/v1/alerts/501/read 200
+POST /api/v1/reports/upload 200
+GET /api/v1/daily-records/summary 200
+PUT /api/v1/fitness/progress 200
+GET /api/v1/fitness/progress 200
+POST /api/v1/fitness/photo 200
+GET /api/v1/fitness/photo 200
+DELETE /api/v1/fitness/photo 200
+POST /api/v1/nutrition/label 200
+POST /api/v1/nutrition/parse 200
+POST /api/v1/nutrition/templates 200
+GET /api/v1/nutrition/templates 200
+DELETE /api/v1/nutrition/templates 200
+GET /api/v1/monitoring/review 200
+GET /api/v1/reports/1/original 200
+POST /api/v1/reports/1/recognize 200
+GET /api/v1/reports/1/progress 200
+GET /api/v1/reports/1/progress 200
+GET /api/v1/reports/1/progress 200
+GET /api/v1/reports/history 200
+GET /api/v1/reports/1 200
+GET /api/v1/reports/1/indicators 200
+PUT /api/v1/reports/1/indicators 200
+PATCH /api/v1/reports/1 200
+GET /api/v1/ai/quick-questions 200
+GET /api/v1/ai/context/today 200
+POST /api/v1/ai/conversations 200
+POST /api/v1/ai/conversations/802/messages 200
+GET /api/v1/ai/conversations 200
+GET /api/v1/ai/conversations/802/messages 200
+POST /api/v1/ai/conversations/802/messages 400
+POST /api/v1/ai/conversations/802/messages 200
+GET /api/v1/ai/conversations/802/messages 200
+DELETE /api/v1/ai/conversations/802 200
+GET /api/v1/me/profile 200
+PUT /api/v1/me/profile 200
+POST /api/v1/me/avatar 200
+GET /api/v1/me/avatar/files/f31a95d0b92b4f20b486c429c34374a5.jpg 200
+DELETE /api/v1/me/avatar 200
+PUT /api/v1/me/health-profile 200
+GET /api/v1/me/settings 200
+PUT /api/v1/me/settings 200
+GET /api/v1/me/consents 200
+PUT /api/v1/me/consents 200
+POST /api/v1/me/consents/withdraw 200
+GET /api/v1/me/data-export 200
+PUT /api/v1/me/consents 200
+GET /api/v1/admin/dashboard 200
+GET /api/v1/admin/users 200
+GET /api/v1/admin/users/1 200
+PUT /api/v1/admin/users/1 200
+GET /api/v1/admin/reports 200
+POST /api/v1/reports/upload 200
+POST /api/v1/reports/2/recognize 200
+PATCH /api/v1/admin/reports/2/review 200
+PATCH /api/v1/admin/reports/batch-review 200
+GET /api/v1/admin/foods 200
+POST /api/v1/admin/foods 200
+POST /api/v1/admin/foods 200
+PUT /api/v1/admin/foods/10003 200
+POST /api/v1/admin/foods/batch-delete 200
+DELETE /api/v1/admin/foods/10003 200
+GET /api/v1/admin/announcements 200
+POST /api/v1/admin/announcements 200
+POST /api/v1/admin/announcements 200
+PUT /api/v1/admin/announcements/11002 200
+PATCH /api/v1/admin/announcements/batch-publish 200
+DELETE /api/v1/admin/announcements/11002 200
+DELETE /api/v1/reports/1 200
+POST /api/v1/auth/logout 200
+POST /api/v1/auth/wechat-login 200
+DELETE /api/v1/me/account 200
+GET /api/v1/me/profile 403
+
+releaseB-compile
+PASS 两端动作库一致 46
+PASS JS, JSON, WXML, WXSS pages/daily/index
+PASS JS, JSON, WXML, WXSS pages/fitness/index
+PASS JS, JSON, WXML, WXSS pages/review/index
+PASS JS, JSON, WXML, WXSS pages/monitoring/index
+PASS JS, JSON, WXML, WXSS pages/ai/index
+PASS JS, JSON, WXML, WXSS pages/mine/index
+PASS JS, JSON, WXML, WXSS pages/consent/index
+PASS JS, JSON, WXML, WXSS pages/legal/index
+PASS JS, JSON, WXML, WXSS pages/data-rights/index
+PASS JS, JSON, WXML, WXSS ec-canvas/ec-canvas
+PASS app.wxss
+
+releaseB-pages
+PASS leap day, Monday-first grid, calendar marks and New Year
+PASS meal and daily nutrients distinguish missing, explicit zero and partial totals across foods
+PASS calendar-only refresh on return, preserves selected day and diary drafts across midnight
+PASS fallback chart keeps gaps for isolated diastolic, post-meal and missing days
+PASS upload and JSON consent loss, preview abort, one redirect and stale data after reauthorization
+PASS stale record and stale trend responses ignored
+PASS read-only history and task save with refreshed IDs
+PASS failed recognition offers manual correction
+PASS mineTest
+PASS consentTest
+PASS rightsTest
+PASS aiTest
+PASS monitoring JSON, handlers, WXML and WXSS
+PASS separate glucose contexts, lipids, flags, same-day exercise pairing and exclusions
+PASS manual-only CRUD, validation, null clearing, duplicate submit guard, confirmation and refetch
+PASS successful save followed by failed refresh retries GET only
+PASS paging, date range, stale responses, retry, empty and nullable records
+ℹ pass 15
+ℹ fail 0
+ℹ skipped 0
+ℹ pass 6
+ℹ fail 0
+ℹ skipped 0
+
+releaseB-native
+PASS 高位下拉 40 kg × 双侧 × 8 次 × 4 组 = 2560 kg，未完成组已排除
+PASS 化验血脂 TC、TG、LDL-C、HDL-C，保存刷新及重新打开后的历史与趋势
+PASS 成长分析、围度保存、周报训练容量和血脂统计
+PASS 小程序上传、OCR、页面回填、确认与删除 report.png
+PASS 小程序上传、OCR、页面回填、确认与删除 scanned.pdf
+PASS 小程序上传、OCR、页面回填、确认与删除 mixed.pdf
+PASS Web 30 天成长分析和围度保存回读
+PASS Web 页面函数 HTTP 联调，扫描 PDF 上传、回填、确认、删除、空预测和公开营养问答
+PASS 78 HTTP 请求，模拟微信登录、授权及页面读写
+
+diet2-food-mini
+PASS debounce, no default portion, editable estimates, full manual mode and clean multi-food POST
+PASS fuzzy candidate requires selection, recalculation with ID, rename and unconfirmed save
+PASS seven totals, history, mixed automatic, manual and legacy foods in one PUT
+PASS reorder, stale success/failure, manual switch, retry, validation, save failure, date and unload
+PASS stale history, unconfirmed and missing-portion totals, cancel and failed delete
+PASS incompatible automatic fields, malformed rows, empty meals and explicit legacy zeros
+
+diet2-food-web
+ℹ pass 5
+ℹ fail 0
+ℹ skipped 0
+
+diet2-native-nutrition
+PASS 米饭空份量不估算，100g 130 kcal，150g 195 kcal，手填覆盖为 0
+PASS 米饭饭未选时无估算，点选米饭携带候选 ID 重新计算
+PASS 整餐 POST 仅提交手填值和已确认 ID，刷新后两项食物、手填 0 和七项汇总一致
+PASS PUT 修改第二项份量，保留第一项手填 0，自动项由后端重算
+PASS 重新挂载原生页面按历史日期查询，删除后列表为空、七项待补，复查无残留
+PASS 跨会话撤权，40303 清除敏感视图，旧预览失效，返回前台先核验，有效时保留草稿
+PASS 原生端 60 次 HTTP 请求，含 1 次预期的 40303，第二会话独立撤权
+
+check2
+页面和 API 自检已通过。http://127.0.0.1:10717/ 仅自检

@@ -185,6 +185,34 @@ async function aiTest() {
   await p.sendQuestion("重试")
   assert.equal(p.data.draftText, "重试")
   assert.equal(p.data.messages.length, 2)
+  assert.equal(p.data.cloudReady,false)
+  api.getAiConversations = async () => ok({items:[],deepseek_configured:true})
+  await p.loadConversations()
+  assert.equal(p.data.cloudReady,true)
+  const delivered=[]
+  api.sendAiMessage=async (id,payload)=>{
+    delivered.push(payload)
+    return ok({user_message:{id:5,role:"user",content:payload.content},
+      assistant_message:{id:6,role:"assistant",content:"本次 54 Tokens"},
+      retrieval:{items:[],mode:"deepseek"}})
+  }
+  p.setPrivate({detail:{value:false}})
+  p.setCloud({detail:{value:true}})
+  await p.sendQuestion("150克米饭热量")
+  assert.equal(p.data.cloud,true)
+  assert.doesNotMatch(p.data.messages.at(-1).text,/54 Tokens/)
+  await p.sendQuestion("第二条")
+  assert.equal(delivered[0].cloud_consent,true)
+  assert.equal(delivered[0].use_daily_context,false)
+  assert.equal(delivered[1].cloud_consent,true)
+  assert.deepEqual(delivered[1].context_ids,[6])
+  p.setPrivate({detail:{value:true}})
+  await p.sendQuestion("修改资料范围")
+  assert.deepEqual(delivered[2].context_ids,[])
+  p.localOnly()
+  await p.sendQuestion("仅限本地")
+  assert.equal(delivered[3].cloud_consent,undefined)
+  assert.equal(delivered[3].context_ids,undefined)
 }
 
 async function run() {

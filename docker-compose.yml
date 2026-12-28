@@ -50,7 +50,10 @@ services:
         INSTALL_OCR: ${INSTALL_OCR:-true}
     environment:
       TZ: Asia/Shanghai
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      DEEPSEEK_MODEL: ${DEEPSEEK_MODEL:-deepseek-flash}
       SEED_DEMO: ${SEED_DEMO:-true}
+      ALLOW_TEST_CLOSURE: ${ALLOW_TEST_CLOSURE:-false}
       APP_ENV: ${APP_ENV:-development}
       DATABASE_URL: ${DATABASE_URL:-mysql+pymysql://${MYSQL_USER:-three_high_app}:${MYSQL_PASSWORD:-app-password}@mysql:3306/three_high_health}
       SECRET_KEY: ${SECRET_KEY:-dev-only-change-me}

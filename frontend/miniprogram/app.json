@@ -2,6 +2,7 @@
   "pages": [
     "pages/daily/index",
     "pages/fitness/index",
+    "pages/review/index",
     "pages/monitoring/index",
     "pages/ai/index",
     "pages/mine/index",

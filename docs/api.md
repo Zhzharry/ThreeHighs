@@ -1,11 +1,42 @@
 # 三高健康管理小程序接口文档
 
+## V2.0 页面接口增量
+
+以 [已注册路由](接口路由清单.md) 和 [可运行请求样例](../backend/integration_tests/test_all_api_contracts.py) 为准。以下省略 /api/v1 前缀，个人资源需要 Bearer 凭证。健康资源受授权状态约束。日期使用北京时间 YYYY-MM-DD。JSON 成功返回 code、message、data，图片与报告原件按二进制返回。错误时先检查 HTTP 状态和业务码。
+
+|页面|请求|输入与结果|
+|---|---|---|
+|每日记录|GET /daily-records/summary|必传 date，返回 events、alerts、notify、due、intake、active、baseline 和 balance。查询不补建日记|
+|体检报告|POST /reports/upload|multipart 的 file、report_date、source。duplicate=reject 时同一用户已上传相同内容返回 409|
+|体检报告|POST /reports/{id}/recognize?background=1|后台执行，重复执行可返回 409，队列满返回 429。省略 background 保留同步方式|
+|体检报告|GET /reports/{id}/progress、GET /reports/{id}/original|轮询进度及鉴权查看原件。GET /reports/history 支持 q 和 date|
+|体检报告|PUT /reports/{id}/indicators、PATCH /reports/{id}|提交完整 items 复核并重算状态，再提交 {"action":"confirm"} 确认。确认后进入统计|
+|运动减脂|POST /fitness/workouts、PUT /fitness/workouts/{id}|可选 grade_pct 和 heart_rate。坡度配合 distance_km、duration_min 及 walk 或 run|
+|成长分析|GET /fitness/progress、GET /monitoring/review|date 默认今天，days 取 7、30 或 90。依次返回 training、body 和统计 stats、pairs、reports 等|
+|成长分析|PUT /fitness/progress?date=日期|整日替换 chest、hip、arm、thigh、activity、weekly、protein，围度单位 cm。weekly 为整数。传空对象会清除已有当日指标，保留照片|
+|成长分析|POST、GET、DELETE /fitness/photo?date=日期|file 图片上传、查看或删除所选日自己的照片。每日一张，重复上传会替换|
+|饮食|POST /nutrition/parse|{"text":"早餐两个鸡蛋、150克米饭"} 返回 meal_type、foods 和 summary。需再保存餐食|
+|饮食|POST /nutrition/label|multipart 图片 file，可选 serving 为与原标签同单位的食用量，默认 100。返回 per_100、food、confidence|
+|饮食|GET、POST、DELETE /nutrition/templates|GET 可传 date，返回 templates 和 recent。POST 传 name 及 meal_id 或 foods。DELETE 带查询参数 id|
+|AI|POST /ai/conversations/{id}/messages|content、retrieval_mode、use_daily_context、related_date、cloud_consent、context_ids。客户端使用 relevant，兼容 legacy。可附带 draft 和 provider_status|
+|数据管理|DELETE /me/account|仅本人，JSON 必须为 {"confirmation":"永久注销"}。共享模拟环境默认拒绝。成功返回 closed 与 pending_files|
+
+### AI 调用示例
+
+~~~json
+{"content":"我想知道150克米饭的热量","retrieval_mode":"relevant","use_daily_context":false,"cloud_consent":false}
+~~~
+
+GET /ai/conversations 的 data.deepseek_configured 仅表示当前后端已加载密钥，未验证网络与余额。消息返回的 data.total_tokens 只取自 DeepSeek 本次响应的 usage.total_tokens，服务方未返回时省略。用量仅供后台联调，聊天正文、历史摘要和界面不显示。未配置、跳过调用、域名解析失败或请求超时等状态会通过 provider_status 说明。
+
+本地模式不会发送云请求。每条通过鉴权和请求校验且 cloud_consent=true 的问题都会尝试调用 DeepSeek。无匹配、文本里日期无效、本地检索失败、餐食草稿和安全提示都不拦截请求。provider_status=ok 且 retrieval.mode=deepseek 才计为真实云端成功。local_fallback 表示回退。接口不会自动执行生成的指令。发生 40303 后应清除受保护视图并重新核验授权。
+
 ## V1.3 实际运行约定
 
 - 图片和 PDF 使用本地识别。PDF 至多 30 页，每次最多处理 8 页需要 OCR 的页面。识别、进度、详情均返回字符串数组 `extraction_notes`。详情中的 confidence 为 OCR 文字框识别分的均值，混合报告只计 OCR 页并按页平均，纯文字 PDF 或人工修改后为 null。分数不能用于判断指标是否正确。确认有异常标记的报告会在报告日期生成提醒，删除报告同步清理提醒。
 - 预测采用 AdaptiveVitalForecast 1.3。每项指标独立返回 metrics 中的 status、sample_count、last_date、method、validation_mae。候选方法包括 ewma、last、damped_trend、weekday。误差单位与对应指标相同。按近 30 天实测天数判断，至少需 max(7, days) 天，最后一次实测距今不超过 3 天。数据不足或过期返回空值。监测页面 flags 同时显示测量场景提示、报告原标记及个人历史偏离。
 - 每日 nutrition.insights 与餐食 summary.insights 同为字符串数组。仅在营养素数据齐全时统计该营养素的最大贡献来源及份额，缺项会提示补录。
-- 新版客户端发消息时设置 retrieval_mode 为 relevant，返回 local_ranked，详情见 6.6。旧调用省略此选项时保持兼容。
+- 新版客户端发消息时设置 retrieval_mode 为 relevant，按实际结果返回 local_ranked、local_tools、deepseek 或 local_fallback，详情见 6.6。未授权云端的旧调用省略此选项时保持兼容。
 
 ## V1.2 接口基础
 
@@ -25,7 +56,7 @@ V1.1 新增 [16 个运动与监测方法](运动与监测接口.md)，包括 [�
 |趋势|GET /trends/vitals?range=7d 支持 7d、30d、90d，支持 start_date 和 end_date，空日返回空值。GET /predictions/vitals?days=7 支持 1 至 30 天。status、metrics、predictions 与 explanation 描述各项可用性，缺样本时预测数组可为空|
 |报告|POST /reports/upload 使用 multipart/form-data，文件字段 file，来源 source，日期 report_date。上传请求总长最多 10 MiB，非加密 PDF 至多 30 页。POST /reports/{id}/recognize 同步识别，GET /reports/{id}/progress 只读，检查返回的 status，失败也可能是 HTTP 200|
 |报告校对|GET 或 PUT /reports/{id}/indicators。PUT 以 items 整组替换 1 至 100 项。indicator_name、value 必填，status 支持 normal、high、low、abnormal、unknown，缺省为 unknown。待核对项目不可确认。PATCH /reports/{id} 传 action=confirm，完成后禁止重复覆盖，状态冲突返回 409|
-|问答|POST /ai/conversations/{id}/messages 传 content，可选 use_daily_context 与 related_date。relevant 使用 local_ranked，legacy 使用 no_llm_first_last_random，报告只选本人已完成数据。返回摘录与来源，不发出模型请求|
+|问答|POST /ai/conversations/{id}/messages 传 content，可选 use_daily_context 与 related_date。relevant 支持本地查询及经授权的智能对话，legacy 使用 no_llm_first_last_random。报告只选本人已确认数据|
 |管理|仅管理员凭证可访问 /admin 下的用户、复核、公告与食物库。请求中需明确审核状态，批量操作按登录身份校验|
 |用户副本|GET /me/data-export 提供登录用户个人数据 JSON 副本，独立授权管理页面使用，不含文件路径和访问令牌。没有 PDF 或 Excel 数据导出菜单|
 
@@ -33,7 +64,7 @@ V1.1 新增 [16 个运动与监测方法](运动与监测接口.md)，包括 [�
 
 ## 早期按页面划分的接口设计
 
-当前小程序底部有三个主页面：`每日记录`、`AI`、`我的`。体检报告上传和 OCR 识别属于每日记录页面里的功能入口。
+当前小程序底部四个主页面为每日记录、运动、`AI`、`我的`。体检报告上传和 OCR 识别属于每日记录页面里的功能入口。
 
 ## 1. 基础约定
 
@@ -1173,6 +1204,8 @@ POST /ai/conversations/{conversation_id}/messages
 {
   "content": "150克米饭热量",
   "retrieval_mode": "relevant",
+  "cloud_consent": true,
+  "context_ids": [],
   "use_daily_context": false
 }
 ~~~
@@ -1181,11 +1214,23 @@ POST /ai/conversations/{conversation_id}/messages
 
 | 选择 | 行为 |
 |---|---|
-| relevant | 本地按中文词组、别名、BM25 与余弦相似度排序，mode 为 local_ranked，最多 3 条。无可靠匹配时返回空命中和提示 |
-| legacy 或省略 | 旧版首条、末条和中间抽样，mode 为 no_llm_first_last_random |
+| relevant | 本地工具计算或按中文词组、别名、BM25 与余弦相似度检索最多 3 条。授权后可使用 DeepSeek，空命中也能对话 |
+| legacy 或省略 | 本地模式保持旧版首条、末条和中间抽样。云端授权后按 relevant 处理，不发送随机记录 |
 | 其他值 | HTTP 400 |
 
-use_daily_context 为布尔值，默认 true。关闭时只检索公开内容。个人记录按登录用户隔离，体检报告仅取已确认数据。related_date 采用 YYYY-MM-DD，提问中明确日期优先，支持今天、昨天、最近和历史。问答不会调用外部模型。
+use_daily_context 为布尔值，本地模式默认 true，云端模式默认 false。关闭时不检索个人记录。个人记录按登录用户隔离，体检报告仅取已确认数据。related_date 采用 YYYY-MM-DD，提问中明确日期优先，支持今天、昨天、最近和历史。cloud_consent 默认为 false。小程序开启智能对话后将 use_daily_context 设为 false，用户另行选择后才为 true。
+
+context_ids 是可选数组，最多含三个正整数，非空仅允许在已授权的 relevant 请求中使用。客户端传本会话连续成功的云端回复 ID。服务端仅取同用户、同会话、相同个人记录开关下的连续云端问答，每轮问题和回答上限分别为 400 字和 500 字，不附带旧的原始依据。首次提问、新建或重新打开会话、切换模式或个人记录开关后清空上下文。历史供理解追问，查询具体数值时重新检索。
+
+后端会把问题原文、本地搜索结果、个人记录授权状态、检索状态以及可选的最近对话放入同一条模型请求。本地搜索结果最多 3 条，合计最多 2400 个正文字符，仅附来源和内容，不附数据库 ID。无结果时发送空数组，查询异常时另标记“检索失败”。餐食草稿仍需用户核对，模型不能代为保存。关闭个人记录后，用户输入的问题仍会发给 DeepSeek。
+
+无结果时发给模型的用户消息示例
+
+~~~json
+{"问题":"你好，聊聊周末吧","本地搜索结果":[],"检索状态":"无结果","允许使用个人记录":false}
+~~~
+
+当 retrieval.mode 为 deepseek，assistant_message.content 是模型回复正文，assistant_message.mode 为 deepseek，assistant_message.evidence 单独提供可折叠的参考内容，无依据时为空字符串。历史消息同样返回这些字段。模型超时、未配置或内容未通过检查时，返回带提示的本地回答和 provider_status，界面不显示用量。
 
 ### 6.7 删除 AI 会话
 

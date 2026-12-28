@@ -10,6 +10,9 @@ def _csv_env(name, default=""):
 
 
 class Config:
+    DEEPSEEK_API_KEY = os.getenv("DEEPSEEK_API_KEY","")
+    DEEPSEEK_MODEL = os.getenv("DEEPSEEK_MODEL","deepseek-flash")
+    ALLOW_TEST_CLOSURE = os.getenv("ALLOW_TEST_CLOSURE")=="true" and os.getenv("APP_ENV")=="testing"
     APP_ENV = os.getenv("APP_ENV", "development").lower()
     SQLALCHEMY_DATABASE_URI = os.getenv(
         "DATABASE_URL",

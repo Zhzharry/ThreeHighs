@@ -155,7 +155,7 @@ const fitnessPage = (() => {
     return `<article class="fit-record">
       <div class="row"><h3>${esc(w.name)}</h3><small>${esc(w.date)} · ${esc(intensities[w.intensity])}</small></div>
       <div class="fit-facts">${num(w.duration_min)} 分钟 ${w.distance_km!=null?" · "+num(w.distance_km)+" km":""}
-        · ${num(w.sets_count)} 组 · ${num(w.volume_kg)} kg · 活动 ${num(w.active_kcal)} kcal</div>
+        ${w.heart_rate?"平均心率 "+num(w.heart_rate):""}${w.speed_kmh?" · "+num(w.speed_kmh)+" km/h · 坡度 "+num(w.grade_pct)+"%":""} · ${num(w.sets_count)} 组 · ${num(w.volume_kg)} kg · 活动 ${num(w.active_kcal)} kcal</div>
       <details><summary>训练详情${w.exercises.length?" · "+esc(w.exercises.map(e=>e.name).join("、")):""}</summary>
         <p>体重 ${num(w.weight_kg)} kg · MET ${num(w.met)} · 估算总消耗 ${num(w.gross_kcal)} kcal</p>
         ${w.exercises.map(e=>`<b>${esc(e.name)} · ${esc(modes[e.mode])} ${esc(e.equipment)}</b>
@@ -350,6 +350,8 @@ const fitnessPage = (() => {
             ${select("intensity","类型与强度",intensities,type)}
             ${numeric("weight_kg","体重 · kg",source.weight_kg??state.overview?.weight_kg,20,"max=300 required")}
             ${numeric("duration_min","训练时长 · 分钟",source.duration_min,1,"max=1440 required")}
+            ${numeric("heart_rate","平均心率 · 次/分",source.heart_rate,1,"max=300")}
+            ${numeric("grade_pct","步行或跑步坡度 % · 配合距离估算",source.grade_pct,0,"max=25")}
             ${numeric("distance_km","距离 · km（可选）",source.distance_km,0,"max=5000")}
             ${input("note","训练备注",source.note)}`}
         </div>
@@ -573,6 +575,8 @@ const fitnessPage = (() => {
         }
         if (!field(head,"date").validity.valid) throw Error("请填写有效的训练日期，不能选择未来")
         if (!payload.exercises.length && !cardio(intensity)) throw Error("请添加动作并勾选至少一组已完成的训练")
+        if(val(head,"heart_rate"))payload.heart_rate=number(head,"heart_rate","平均心率",1,true)
+        if(val(head,"grade_pct"))payload.grade_pct=number(head,"grade_pct","坡度")
         if (val(head,"distance_km") || field(head,"distance_km").validity.badInput)
           payload.distance_km = number(head,"distance_km","距离")
         if (val(head,"note")) payload.note = val(head,"note")

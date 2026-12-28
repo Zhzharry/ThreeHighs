@@ -16,12 +16,15 @@ $env:SEED_DEMO = 'true'
 $env:INSTALL_OCR = 'true'
 $env:HEALTH_CONSENT_REQUIRED = 'true'
 $env:TOKEN_VERSION_REQUIRED = 'true'
-$env:APP_ENV = 'development'
+$env:APP_ENV = 'testing'
+$env:ALLOW_TEST_CLOSURE = 'true'
 $env:RATELIMIT_STORAGE_URI = 'redis://redis:6379/0'
 $env:CORS_ORIGINS = 'http://127.0.0.1:28088'
 try {
-    docker compose -p $env:CONTRACT_STACK up -d --build --wait --wait-timeout 150 backend-api
+    $env:DEEPSEEK_API_KEY = ''
+    docker compose -p $env:CONTRACT_STACK up -d --build --wait --wait-timeout 150 backend-api frontend-preview
     if ($LASTEXITCODE) { throw 'isolated stack unavailable' }
+    if ((Invoke-WebRequest -Uri 'http://127.0.0.1:28088/').StatusCode -ne 200) {throw 'preview unavailable'}
     .\.venv\Scripts\python.exe tools/docker_contract.py
     if ($LASTEXITCODE) {
         docker compose -p $env:CONTRACT_STACK logs --tail 22 backend-api

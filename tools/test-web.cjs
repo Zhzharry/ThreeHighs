@@ -94,6 +94,15 @@ async function exercise() {
     document.querySelectorAll("#consent input").forEach(x => x.click())
     await click("#consent button")
     await wait("#vitals")
+    await click("[data-act=review]")
+    await wait("#reviewMetrics")
+    find("#reviewMetrics [name=hip]").value="95"
+    await click("#reviewMetrics button")
+    await wait("#reviewMetrics [name=hip]",el=>el.defaultValue==="95")
+    await click("[data-act=reviewDays][data-id='30']")
+    await wait("[data-act=reviewDays][data-id='30']",el=>el.classList.contains("primary"))
+    await click("[data-act=daily]")
+    await wait("#vitals")
     find("[name=tasks]").value = "网页验证"
     await click("summary")
     await click("#template button")

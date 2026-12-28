@@ -23,6 +23,7 @@ CONTEXTS = (
     "evening",
     "fasting",
     "postmeal",
+    "premeal","post1h","post2h","bedtime","random",
     "before_exercise",
     "after_exercise",
     "lab",
@@ -103,7 +104,7 @@ def _entry(key, source, day, clock, context, note=None, **values):
     flags = []
     if (values.get(PRESSURE[0]) is None) != (values.get(PRESSURE[1]) is None):
         flags.append("血压仅记录一项")
-    if values.get("glucose") is not None and context not in ("fasting", "postmeal"):
+    if values.get("glucose") is not None and context not in ("fasting", "postmeal","premeal","post1h","post2h","bedtime","random"):
         flags.append("血糖未区分空腹或餐后")
     if source != "report":
         signals=vital_signals(dict(values,fasting_glucose=values.get("glucose") if context=="fasting" else None))

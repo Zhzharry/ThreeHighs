@@ -1,0 +1,55 @@
+<view class="page review">
+  <view class="period"><text>{{date}} 截止</text><text wx:for="{{ranges}}" wx:key="*this" data-days="{{item}}" bindtap="period" class="{{days===item?'on':''}}">{{item}} 天</text></view>
+  <view wx:if="{{error}}" bindtap="refresh">{{error}} · 点击重试</view>
+  <block wx:elif="{{info}}">
+    <view class="hero"><text>累计训练 · {{info.training.minutes}} 分钟</text><view class="big">{{info.training.count}} 次</view>
+      <text wx:for="{{info.training.groups}}" wx:key="name">{{item.name}} {{item.sets}} 组　</text>
+      <view wx:if="{{info.body.settings.weekly}}">每周目标 {{info.body.settings.weekly}} 次</view>
+    </view>
+    <view class="card"><view class="title">健康小结 · {{review.start}} 起</view>
+      <view>有提醒 {{review.alert_days}} 天　截至当日连续 {{review.streak}} 天</view>
+      <view>记餐 {{review.meal_days}} 天　可统计 {{review.known_days}} 天</view>
+      <text wx:if="{{review.known_days}}">已录餐食日均 {{review.avg_intake}} kcal，可能未覆盖全天</text>
+      <view class="line" wx:for="{{review.stats}}" wx:key="index">
+        <view>{{item.context}} · {{item.name}}　均值 {{item.avg}} {{item.unit}}</view>
+        <text>{{item.days}} 天 {{item.count}} 次 · 范围 {{item.minimum}} ～ {{item.maximum}}</text>
+        <view>最近日均　{{item.series}}</view>
+      </view>
+      <view class="line">晚餐碳水与次日空腹血糖 · {{review.pairs.count}} 对</view>
+      <view wx:if="{{review.pairs.split!=null}}">按 {{review.pairs.split}} g 分组，较低组（含等值）{{review.pairs.low_n}} 次均值 {{review.pairs.lower}}，较高组 {{review.pairs.high_n}} 次均值 {{review.pairs.upper}} mmol/L。仅展示相关性。</view>
+      <text wx:else>每组至少 3 对才展示比较，请补齐晚餐和次日测量。</text>
+    </view>
+    <view class="card" wx:if="{{review.reports}}">
+      <view class="title">已确认报告 · {{review.reports.date}}</view>
+      <text>上次 {{review.reports.prior || '暂无'}}　仅比较同名同单位且无重复的数值</text>
+      <view class="line" wx:for="{{review.reports.items}}" wx:key="index">
+        {{item.name}}　{{item.previous || '—'}} → {{item.value}} {{item.unit}}
+        <text wx:if="{{item.delta!=null}}">　变化 {{item.delta}}</text>
+      </view>
+    </view>
+    <view class="card" wx:for="{{info.training.records}}" wx:key="index">
+      <view class="title">{{item.name}} · {{item.equipment || item.mode}}</view>
+      <view>{{item.date}}　{{item.sets}} 组 · 容量 {{item.volume}} kg</view>
+      <view wx:if="{{item.change!=null}}">比上次 {{item.change}}%　上次 {{item.previous}} kg</view>
+      <view wx:if="{{item.max_weight!=null}}">最大负重 {{item.max_weight}} kg · 最佳容量 {{item.best}} kg</view>
+      <text>近期容量　{{item.trend}}</text>
+    </view>
+    <view class="card"><view class="title">体重变化</view>
+      <view>体重 {{info.body.weight || '—'}} kg　BMI {{info.body.bmi || '—'}}</view>
+      <view wx:if="{{info.body.weekly_change!=null}}">两周均重差 {{info.body.weekly_change}} kg {{info.body.stable?'· 近期平稳':''}}</view>
+      <text wx:else>连续两周各记录至少 3 天后显示均重变化</text>
+      <view wx:if="{{info.body.eta}}">按本周变化线性推算 {{info.body.eta}} 达标，仅供参考</view>
+      <view wx:if="{{info.body.rest}}">静息估算 {{info.body.rest}} kcal　全天估算 {{info.body.tdee || '—'}} kcal</view>
+      <text>全天估算已含运动，请勿再加训练消耗。需今天的档案年龄、性别、身高体重及活动系数。</text>
+    </view>
+    <view class="card"><view class="title">围度与目标 · {{date}}</view>
+      <view class="field" wx:for="{{fields}}" wx:key="key">{{item.label}}<input type="digit" data-key="{{item.key}}" bindinput="change" value="{{values[item.key]}}" placeholder="可选"/></view>
+      <button class="button" bindtap="save">保存当日数据</button>
+      <button class="button button-secondary" bindtap="photo">上传或替换当日私密照片</button>
+      <view class="line" wx:for="{{history}}" wx:key="date">{{item.date}}　{{item.text}}
+        <view wx:if="{{item.photo}}" class="period"><text data-date="{{item.date}}" bindtap="preview">看照片</text><text data-date="{{item.date}}" bindtap="remove">删除照片</text></view>
+      </view>
+    </view>
+  </block>
+  <view wx:else>正在汇总记录…</view>
+</view>

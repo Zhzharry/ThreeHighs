@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
+from uuid import uuid4
+from app.models import ReportJob
 from decimal import Decimal
 
 from flask import current_app
@@ -99,12 +101,15 @@ class ReportRepository:
         ).one_or_none()
 
     @classmethod
-    def upload(cls, file_name, file_type, source, report_date, file_url, user_id=1):
+    def upload(
+        cls, file_name, file_type, source, report_date, file_url, user_id=1, digest=None
+    ):
         row = MedicalReport(
             user_id=user_id,
             file_name=file_name,
             file_type=file_type,
             file_url=file_url,
+            ocr_doc_id=digest,
             source=source or file_type,
             report_date=_date(report_date),
             status="uploaded",
@@ -124,10 +129,17 @@ class ReportRepository:
         return result
 
     @staticmethod
-    def _claim(report_id, user_id, allowed, **changes):
+    def _claim(report_id, user_id, allowed, expected_token=None, **changes):
         # Conditional update prevents two workers from starting or confirming the same report.
         query = MedicalReport.query.filter_by(id=report_id, user_id=user_id)
-        changed = query.filter(MedicalReport.status.in_(allowed)).update(
+        guarded = query
+        if expected_token:
+            guarded = query.filter(
+                db.session.query(ReportJob)
+                .filter_by(report_id=report_id, token=expected_token)
+                .exists()
+            )
+        changed = guarded.filter(MedicalReport.status.in_(allowed)).update(
             changes, synchronize_session=False
         )
         if not changed:
@@ -136,7 +148,24 @@ class ReportRepository:
         return query.populate_existing().one()
 
     @classmethod
-    def start(cls, report_id, user_id=1):
+    def recover(cls, report_id, user_id):
+        job = db.session.get(ReportJob, report_id)
+        if job and job.started_at < _now() - timedelta(minutes=5):
+            if cls._claim(
+                report_id,
+                user_id,
+                ("recognizing", "extracting"),
+                expected_token=job.token,
+                status="failed",
+                progress=100,
+                summary="任务超时，请重试",
+            ):
+                db.session.delete(job)
+                db.session.commit()
+
+    @classmethod
+    def start(cls, report_id, user_id=1, submit=None):
+        cls.recover(report_id, user_id)
         row = cls._claim(
             report_id,
             user_id,
@@ -149,8 +178,23 @@ class ReportRepository:
         )
         if not row:
             return row
+        token = uuid4().hex
+        db.session.merge(ReportJob(report_id=report_id, token=token, started_at=_now()))
         file_url, file_type = row.file_url, row.file_type
         db.session.commit()
+        args = (report_id, user_id, token, file_url, file_type)
+        if submit:
+            submit(cls.process, *args)
+            return dict(
+                report_id=report_id,
+                status="recognizing",
+                progress=10,
+                message="已启动后台识别",
+            )
+        return cls.process(*args)
+
+    @classmethod
+    def process(cls, report_id, user_id, token, file_url, file_type):
         try:
 
             def on_page(completed, total):
@@ -158,6 +202,7 @@ class ReportRepository:
                     report_id,
                     user_id,
                     ("recognizing",),
+                    expected_token=token,
                     progress=10 + int(60 * completed / total),
                     summary=f"已处理 {completed}/{total} 页，正在读取下一页",
                 )
@@ -170,6 +215,7 @@ class ReportRepository:
                 report_id,
                 user_id,
                 ("recognizing",),
+                expected_token=token,
                 status="extracting",
                 progress=70,
                 summary="正在提取关键指标",
@@ -182,6 +228,7 @@ class ReportRepository:
                 report_id,
                 user_id,
                 ("extracting",),
+                expected_token=token,
                 status="review_pending",
                 progress=100,
                 confidence=confidence,
@@ -205,6 +252,7 @@ class ReportRepository:
                 report_id,
                 user_id,
                 ("recognizing", "extracting"),
+                expected_token=token,
                 status="failed",
                 progress=100,
                 summary=message,
@@ -213,6 +261,8 @@ class ReportRepository:
             if not row:
                 return row
             db.session.commit()
+        ReportJob.query.filter_by(report_id=report_id, token=token).delete()
+        db.session.commit()
         return cls.progress(report_id, user_id)
 
     @classmethod
@@ -230,11 +280,15 @@ class ReportRepository:
         }
 
     @classmethod
-    def history(cls, page, page_size, user_id=1):
+    def history(cls, page, page_size, user_id=1, day=None, keyword=""):
         q = MedicalReport.query.filter_by(user_id=user_id)
+        if day:
+            q = q.filter_by(report_date=day)
+        if keyword:
+            q = q.filter(MedicalReport.file_name.contains(keyword, autoescape=True))
         total = q.count()
         rows = (
-            q.order_by(MedicalReport.uploaded_at.desc())
+            q.order_by(MedicalReport.uploaded_at.desc(), MedicalReport.id.desc())
             .offset((page - 1) * page_size)
             .limit(page_size)
             .all()
@@ -360,6 +414,7 @@ class ReportRepository:
         )
         if not row:
             return None
+        ReportJob.query.filter_by(report_id=report_id).delete()
         result = {"file_url": row.file_url}
         HealthAlert.query.filter_by(
             user_id=user_id, source_type="report", source_id=row.id

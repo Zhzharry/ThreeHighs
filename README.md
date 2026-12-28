@@ -1,4 +1,12 @@
-# 三高健康管理微信小程序 V1.3
+# 三高健康管理微信小程序 V2.0
+
+[测试报告](docs/V2.0测试报告.md) · [使用与算法说明](docs/V2.0使用与算法说明.md) · [设计说明](docs/软著/软件设计说明书V2.0.md) · [99 个接口](docs/接口路由清单.md) · [29 张表](docs/数据表清单.md) · [复测脚本](tools/run-v20.ps1)
+
+双击 **启动V2预览.cmd**，等待页面及 API 自检通过。微信开发者工具请导入本项目根目录。开发版默认连到本机 46813，使用独立 SQLite 测试库。云端默认关闭，联网测试参见使用说明。
+
+**DeepSeek 联调**　[检测DeepSeek.cmd](检测DeepSeek.cmd) 向官方对话接口发送最多两条合成米饭问题，可能产生 API 费用。请先配置后端环境变量 DEEPSEEK_API_KEY。如已启动本地预览，先按 Ctrl+C 退出原进程，再运行 [启动V2-DeepSeek.cmd](启动V2-DeepSeek.cmd)。开发版与网页都使用 46813。进入 AI 页，点击“开启智能对话”，输入“150克米饭热量”，再追问“米饭和杂粮饭有什么区别？”或换个话题。个人记录默认不随智能对话发送，如要查血压，请另行打开“结合个人记录”。本次使用期间可连续问答。开启后每条问题和本地搜索结果一并发给 DeepSeek，搜不到时也会发送问题。点击输入框上方的设置即可关闭。回复与历史不展示用量，后台联调可核对 provider_status 和 total_tokens。
+
+## V1.3 算法资料与兼容流程
 
 [算法与测试报告](project_optimization/v13/FINAL_REPORT.md) · [体检测试样本](output/demo/v13) · [接口约定](docs/api.md)
 
@@ -10,7 +18,7 @@
 .\.venv\Scripts\python.exe -B -X utf8 tools/local_algorithms.py
 ~~~
 
-服务自检通过后打开 [本地算法预览](http://127.0.0.1:18013/)。请只上传合成测试文件。
+服务自检通过后打开 [本地算法预览](http://127.0.0.1:46813/)。请只上传合成测试文件。
 
 ## Docker 开发环境
 
@@ -24,7 +32,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\启动开发环境.ps1
 ~~~
 
 - [网页预览](http://127.0.0.1:18088/) 和 [管理端](http://127.0.0.1:18088/admin.html) 均使用 [本地 API](http://127.0.0.1:15000/api/v1/health)。开发默认管理账号 admin，密码 admin123。开发环境模拟微信身份，仅用合成数据。
-- 微信开发者工具选择“小程序 → 导入”，选本项目根目录，确认 project.config.json 指向 frontend/miniprogram/。模拟器默认访问本机 15000。真机需要可访问的 HTTPS 后端和微信端配置。
+- 微信开发者工具选择“小程序 → 导入”，选本项目根目录，确认 project.config.json 指向 frontend/miniprogram/。若使用此 Docker 栈，请把 frontend/miniprogram/config/index.js 的 develop 改为 http://127.0.0.1:15000 并重新编译。真机需要可访问的 HTTPS 后端和微信端配置。
 - 停止时运行 powershell -NoProfile -ExecutionPolicy Bypass -File .\停止开发环境.ps1，保留数据卷。请勿与旧 8088 端口的环境混用。
 
 ## 快速试用 V1.2

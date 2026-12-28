@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from datetime import date, datetime
 
 from app.extensions import db
@@ -18,6 +19,22 @@ def _datetime(value):
     if isinstance(value, datetime):
         return value.replace(tzinfo=None)
     return datetime.fromisoformat(str(value)).replace(tzinfo=None) if value else None
+
+
+def _display_text(text):
+    # Legacy clients embedded accounting information in the first line.
+    first, sep, rest = (text or "").partition("\n")
+    return re.sub(r"(?: · )?本次\s*\d+\s*Tokens?\b", "", first, flags=re.I) + sep + rest
+
+
+def _assistant_fields(content):
+    """Expose the reply separately from metadata stored in legacy text rows."""
+    value = _display_text(content)
+    label, sep, reply = value.partition("\n")
+    if sep and label in ("DeepSeek 解读 · 结合记录", "DeepSeek 解读 · 仅公开资料", "DeepSeek 解读 · 仅供核对"):
+        text, _, evidence = reply.partition("\n\n原始依据\n")
+        return {"mode": "deepseek", "content": text, "evidence": evidence}
+    return {"content": value}
 
 
 class AiRepository:
@@ -73,13 +90,33 @@ class AiRepository:
             {
                 "id": row.id,
                 "title": row.title,
-                "last_message": row.last_message or "",
+                "last_message": _assistant_fields(row.last_message)["content"],
                 "related_date": row.related_date.isoformat() if row.related_date else None,
                 "updated_at": row.updated_at.isoformat(),
             }
             for row in rows
         ]
         return {"items": items, "page": page, "page_size": page_size, "total": total}
+
+    @staticmethod
+    def recent_context(conversation, ids, personal):
+        """Only contiguous cloud exchanges explicitly selected by this client."""
+        if not ids:
+            return []
+        rows = (
+            AiMessage.query.filter_by(conversation_id=conversation.id, user_id=conversation.user_id)
+            .order_by(AiMessage.id.desc()).limit(6).all()
+        )
+        history = []
+        for i in range(0, len(rows) - 1, 2):
+            reply, question = rows[i:i + 2]
+            if reply.id not in ids or reply.role != "assistant" or question.role != "user":
+                break
+            label, _, text = reply.content.partition("\n")
+            if label != ("DeepSeek 解读 · 结合记录" if personal else "DeepSeek 解读 · 仅公开资料"):
+                break
+            history.append({"问题": question.content[:400], "回答": text.split("\n\n原始依据\n")[0][:500]})
+        return history[::-1]
 
     @staticmethod
     def add_exchange(conversation, question, answer):
@@ -103,7 +140,7 @@ class AiRepository:
                 {
                     "id": row.id,
                     "role": row.role,
-                    "content": row.content,
+                    **(_assistant_fields(row.content) if row.role == "assistant" else {"content": row.content}),
                     "created_at": now.isoformat(),
                 }
                 for row in rows
@@ -127,7 +164,7 @@ class AiRepository:
             {
                 "id": r.id,
                 "role": r.role,
-                "content": r.content,
+                **(_assistant_fields(r.content) if r.role == "assistant" else {"content": r.content}),
                 "created_at": r.created_at.isoformat(),
             }
             for r in rows

@@ -18,6 +18,7 @@ const empty = text => `<p class="empty">${esc(text)}</p>`
 let token = sessionStorage.getItem(key)
 let authorized = false
 let busy = false
+let chatSession = { cloud:false, personal:false, ids:[] }
 
 function notice(message = "", error = false) {
   const el = $("#notice")
@@ -36,6 +37,7 @@ function view(tab, title, body) {
 function login() {
   token = null
   authorized = false
+  chatSession = {cloud:false, personal:false, ids:[]}
   sessionStorage.removeItem(key)
   view("", "三高健康管理", `<section class="gate"><h2>登录 Web 预览</h2>
     <p>本地预览使用后端配置的模拟微信账号，可能与其他测试人员共用。请仅使用测试数据。</p>
@@ -62,6 +64,7 @@ async function api(path, method = "GET", data, signal) {
   if (response.status === 401 || Math.floor(result.code / 100) === 401 || result.code === 40302) login()
   if (result.code === 40303) {
     authorized = false
+    chatSession = {cloud:false, personal:false, ids:[]}
     view("", "请重新授权", btn("resume","查看当前协议") + btn("logout","退出登录"))
   }
   if (!response.ok || result.code !== 0) {
@@ -75,6 +78,7 @@ async function api(path, method = "GET", data, signal) {
 async function resume() {
   if (!token) return login()
   authorized = false
+  chatSession = {cloud:false, personal:false, ids:[]}
   view("", "检查授权", btn("resume","重新检查") + btn("logout","退出登录"))
   const consent = await api("/me/consents")
   if (consent?.required_complete === true) {
@@ -91,7 +95,7 @@ async function resume() {
     <small>请只提交有权使用的资料。趋势、预测与 AI 答复仅供参考，不能替代诊疗。</small>
     ${check("health_data_consent","授权处理血压、血糖、血脂、体测、运动、减重与饮食等健康数据，用于统计趋势和估算能耗 " + (v.health_data_consent || ""),false,"required")}
     <small>用于保存体征和饮食、分析趋势、识别和复核报告及健康问答。可在“我的”撤回授权。</small>
-    <div class="row">${submit("确认授权并进入")}${btn("logout","退出登录")}</div></form></section>`)
+    <div class="row">${submit("确认授权并进入")}${btn("logout","退出登录")}${btn("closeAccount","永久注销账号","","danger")}</div></form></section>`)
 }
 
 const metrics = [
@@ -107,18 +111,23 @@ function noteList(id,title,...lists) {
 }
 
 async function daily(date = today(), requireRecord = false) {
+  const overview = date<=today() ? await api("/daily-records/summary?date="+encodeURIComponent(date)).catch(()=>null) : null
+  const timeline = overview?.events ? `<section><h2>当日能量 · kcal</h2>摄入 ${esc(overview.intake??"—")}　运动 ${esc(overview.active)}　差额 ${esc(overview.balance??"未确认")}
+    ${overview.events.map(e=>`<p>${esc(e.time)}　${esc(e.title)} · ${esc(e.detail)}${e.report_id?btn("report","查看",e.report_id):""}</p>`).join("")}</section>`:""
   let data
   try {
     data = await api(date === today() ? "/daily-records/today" : "/daily-records?date=" + encodeURIComponent(date))
   } catch (e) {
     if (requireRecord || e.code !== 40401) throw e
-    return view("daily","每日记录",dateBar(date) + empty("所选日期暂无每日表单") + btn("create-day","补录当天饮食与体征",date) + btn("monitoring","查看当天测量",date))
+    return view("daily","每日记录",dateBar(date) + timeline + (overview?.alerts||[]).map(a=>`<aside>${esc(a.description)}</aside>`).join("") + empty("所选日期暂无每日表单") + btn("create-day","补录当天饮食与体征",date) + btn("monitoring","查看当天测量",date))
   }
   const {record, tasks = [], vitals, alerts = []} = data
   const day = record.record_date
   const {meals = []} = await api(`/daily-records/${record.id}/meals`)
   const done = tasks.filter(t => t.is_done).length
-  view("daily","每日记录",`${dateBar(day)}
+  view("daily","每日记录",`${dateBar(day)}${timeline}
+    ${overview?.notify ? "<aside>有未读健康提醒，请查看下方记录。</aside>" : ""}
+    ${overview?.due && done<tasks.length ? "<aside>已到每日提醒时间，还有 "+(tasks.length-done)+" 项待办。</aside>" : ""}
     ${alerts.map(a => `<aside><b>${esc(a.title)}</b>　${esc(a.description)}</aside>`).join("")}
     <div class="row mon-entry"><span>按时段记录血压、血糖和血脂</span>${btn("monitoring","添加或查阅多次测量",day)}</div>
     <div class="grid">
@@ -185,14 +194,14 @@ async function trend(range = "7d") {
 const states = {uploaded:"已上传",recognizing:"识别中",extracting:"提取中",failed:"识别失败",
   review_pending:"待复核",completed:"已完成",rejected:"已驳回",archived:"已归档"}
 const reportStatus = s => esc(states[s] || s)
-async function reports(page = 1) {
-  const {items, total} = await api("/reports/history?page=" + page + "&page_size=10")
+async function reports(page = 1,q="",date="") {
+  const {items, total} = await api("/reports/history?page=" + page + "&page_size=10&q="+encodeURIComponent(q)+"&date="+encodeURIComponent(date))
   view("reports","体检报告",`<section><h2>上传报告</h2>
     <form id="upload"><div class="fields">${input("report_date","体检日期",today(),`type=date max="${today()}" required`)}
     <label>图片或 PDF<input type="file" name="file" required accept=".png,.jpg,.jpeg,.webp,.pdf"></label></div>
     <small>支持图片或非加密 PDF，最多 30 页。上传请求总大小不超过 10 MiB。多页扫描件识别可能需要几分钟。</small>
     ${submit("上传并识别")}</form></section>
-    <section><h2>报告历史</h2>${items.map(r => `<div class="row line">
+    <section><h2>报告历史</h2><form id="searchReports" class="fields">${input("q","文件名",q)}${input("date","体检日",date,"type=date")}${submit("筛选")}</form>${items.map(r => `<div class="row line">
       <small>${esc(r.report_date)}</small><b>${esc(r.file_name)}</b><span>${reportStatus(r.status)}</span>
       ${btn("report","查看",r.id)}</div>`).join("") || empty("暂无报告")}
     <div class="row">${page > 1 ? btn("page","上一页",page-1) : ""}${total > page*10 ? btn("page","下一页",page+1) : ""}</div></section>`)
@@ -232,7 +241,7 @@ async function report(id,notes = []) {
     ${reportEvidence(r)}
     ${noteList("extraction-notes","识别说明",r.extraction_notes,notes)}
     <div class="row">${["uploaded","failed"].includes(r.status) ? btn("recognize","重新识别",id) : ""}
-    ${btn("report","刷新",id)}${btn("deleteReport","删除报告",id,"danger")}</div></section>
+    <small>已提取 ${rows.length} 项，请对照原件补录遗漏项。保存后按参考范围重新计算状态。</small>${btn("original","下载原件",id)}${btn("report","刷新",id)}${btn("deleteReport","删除报告",id,"danger")}</div></section>
     <section><h2>报告指标</h2>
       ${!rows.length ? empty(edit ? "暂无识别结果，请对照原报告手动录入。" : "暂无指标") : edit ? "<p>请对照原报告核对结果、单位和报告参考区间。未注明的区间请留空。修改后先保存再确认。</p>" : ""}
       ${pending && edit ? "<aside>仍有指标待核对，请按原报告选择结果标记后保存。</aside>" : ""}
@@ -270,7 +279,13 @@ async function recognize(id) {
   timer = setTimeout(poll,2000)
   let warning = ""
   try {
-    const result = await api(`/reports/${id}/recognize`,"POST",{})
+    let result = await api(`/reports/${id}/recognize?background=1`,"POST",{})
+    const until=Date.now()+310000
+    while(["recognizing","extracting"].includes(result.status)){
+      if(Date.now()>until)throw Error("识别等待超时，请刷新报告")
+      await new Promise(resolve=>setTimeout(resolve,950))
+      result=await api(`/reports/${id}/progress`)
+    }
     if (Array.isArray(result?.extraction_notes)) notes = notes.concat(result.extraction_notes)
     if (result?.status === "failed") warning = result.message || "未识别到结果，请手动录入"
   } catch (e) {
@@ -288,27 +303,47 @@ async function recognize(id) {
 
 function retrievalInfo(retrieval) {
   if (!retrieval?.mode) return ""
-  const ranked = retrieval.mode === "local_ranked"
-  const items = Array.isArray(retrieval.items) ? retrieval.items : []
-  return `<div class="retrieval-info" data-mode="${esc(retrieval.mode)}">
-    <b>${ranked ? "按提问相关性排序" : "检索模式"}</b> · ${esc(retrieval.mode)} · ${esc(retrieval.hit_count ?? items.length)} 条
-    ${items.length ? `<details><summary>查看本次检索来源</summary><ol>${items.map(item =>
-      `<li><b>${esc(item.source)}${item.source_id != null ? " #"+esc(item.source_id) : ""}</b> ${esc(item.content)}</li>`
-    ).join("")}</ol></details>` : ""}</div>`
+  const labels = {local_ranked:"本地资料",local_tools:"本地计算",deepseek:"DeepSeek 智能对话",local_fallback:"已使用本地回答"}
+  return '<small data-mode="'+esc(retrieval.mode)+'">'+(labels[retrieval.mode] || "本地问答")+'</small>'
+}
+
+function renderChatMessage(m) {
+  if (m.role === "user") return '<p class="self"><b>我</b><br>'+esc(m.content)+'</p>'
+  const cloud = m.mode === "deepseek" || /^DeepSeek 解读 · /.test(m.content)
+  const [text,oldEvidence] = m.content.replace(/^(.*?)(?: · )?本次\s*\d+\s*Tokens?\b/i,"$1")
+    .replace(/^DeepSeek 解读 · (仅供核对|仅公开资料|结合记录)\r?\n/,"").split("\n\n原始依据\n")
+  const evidence = m.evidence || oldEvidence
+  const source = evidence ? '<details><summary>查看依据</summary>'+esc(evidence)+'</details>' : ""
+  return '<p><b>'+(cloud ? "DeepSeek · AI 生成" : "本地回答")+'</b><br>'+esc(text)+'</p>'+source
 }
 
 async function ai(id = "",retrieval) {
   const path = "/ai/conversations"
-  const {items} = await api(path + "?page=1&page_size=50")
+  const {items,deepseek_configured} = await api(path + "?page=1&page_size=50")
   const messages = id ? await api(`${path}/${id}/messages`) : []
+  if (!retrieval || String(id) !== String(chatSession.id)) chatSession.ids = []
+  if (!deepseek_configured) chatSession.cloud = false
   view("ai","AI 健康问答",`<div class="grid">
     <section><div class="row"><h2>最近会话</h2>${btn("ai","新对话")}</div>
       ${items.map(c => btn("chat",c.title,c.id,String(c.id) === String(id) ? "active history" : "history")).join("") || empty("暂无会话")}</section>
     <section><h2>${id ? "继续对话" : "新对话"}</h2><small>回复仅供参考，不能替代医生诊断。</small>
-    <div id="messages">${messages.map(m => `<p class="${m.role === "user" ? "self" : ""}"><b>${m.role === "user" ? "我" : "助手"}</b><br>${esc(m.content)}</p>`).join("")}</div>
+    <div id="messages">${messages.map(renderChatMessage).join("") || empty("今天想了解什么？可以查血压、看训练记录，也可以聊聊近况。")}</div>
     ${retrievalInfo(retrieval ?? messages.at(-1)?.retrieval)}
     <form id="ask" data-id="${id}"><textarea aria-label="问题" name="content" rows="3" required maxlength="2000" placeholder="输入你的问题"></textarea>
-    ${check("context","结合今日记录")}<div class="row">${submit("发送")}${id ? btn("deleteChat","删除会话",id,"danger") : ""}</div></form></section></div>`)
+    ${deepseek_configured===true ? check("cloud","使用 DeepSeek 智能对话",chatSession.cloud) + "<small>开启后，每条问题都会发送给 DeepSeek，并附上本地搜索结果和最近 3 轮已授权问答。查不到资料也会提问，可随时关闭。请勿输入身份信息。</small>" : "<small>当前使用本地问答。</small>"}
+    ${check("context","结合个人记录",chatSession.personal)}
+    <small>同时开启两项时，相关健康记录摘要也会发送给 DeepSeek。</small>
+    <div class="row">${submit("发送")}${id ? btn("deleteChat","删除会话",id,"danger") : ""}</div></form></section></div>`)
+  const fields = $("#ask").elements
+  if (fields?.cloud) fields.cloud.onchange = () => {
+    chatSession.ids = []
+    chatSession.cloud = fields.cloud.checked
+    if (chatSession.cloud) fields.context.checked = chatSession.personal = false
+  }
+  if (fields?.context) fields.context.onchange = () => {
+    chatSession.ids = []
+    chatSession.personal = fields.context.checked
+  }
   $("#messages").scrollTop = $("#messages").scrollHeight
 }
 
@@ -410,6 +445,7 @@ async function save(form) {
     }
     case "meal": return changeMeal(date,() => foodEditor.save(form))
     case "upload": {
+      fd.set("duplicate","reject")
       if (!data.file?.size) throw new Error("请选择非空文件")
       fd.set("source",/\.pdf$/i.test(data.file.name) ? "pdf" : "album")
       const upload = await api("/reports/upload","POST",fd)
@@ -423,15 +459,34 @@ async function save(form) {
       await report(id)
       return notice("指标已保存，请核对后确认")
     }
+    case "reviewMetrics": await api("/fitness/progress?date="+day,"PUT",data);return showReview(day,Number(form.dataset.days)||7)
+    case "reviewPhoto": await api("/fitness/photo?date="+day,"POST",fd);return showReview(day,Number(form.dataset.days)||7)
+    case "parseMeal":
+    case "labelMeal":{
+      if(!foodEditor.allowDiscard())return
+      const label=form.id==="labelMeal"
+      const draft=await api(label?"/nutrition/label":"/nutrition/parse","POST",label?fd:data)
+      return $("#meal").useDraft(label?{foods:[draft.food],meal_type:"extra"}:draft)
+    }
+    case "searchReports":return reports(1,data.q,data.date)
     case "ask": {
       const content = data.content.trim()
       if (!content) throw new Error("请输入问题")
       const path = "/ai/conversations"
       const related_date = today()
       if (!id) form.dataset.id = (await api(path,"POST",{title:content.slice(0,50),source:"manual",related_date})).conversation_id
+      const cloud = fd.has("cloud"), personal = fd.has("context")
+      const ids = cloud && chatSession.cloud && personal === chatSession.personal && String(chatSession.id) === String(form.dataset.id)
+        ? chatSession.ids : []
       const reply = await api(`${path}/${form.dataset.id}/messages`,"POST",{
-        content,related_date,use_daily_context:fd.has("context"),retrieval_mode:"relevant"
+        content,related_date,use_daily_context:personal,retrieval_mode:"relevant",...(cloud?{cloud_consent:true,context_ids:ids}:{})
       })
+      chatSession = {id:form.dataset.id, cloud, personal, ids:reply.retrieval?.mode === "deepseek"
+        ? ids.concat(reply.assistant_message.id).slice(-3) : []}
+      if(reply.draft && confirm("转到今日餐食编辑器核对？")){
+        await daily()
+        return $("#meal").useDraft(reply.draft)
+      }
       return ai(form.dataset.id,reply?.retrieval)
     }
     case "profile":
@@ -462,13 +517,35 @@ async function action(button) {
     return
   }
   if (act === "resume" || !authorized) return resume()
-  if (["daily","fitness","monitoring","trend","mine","reports","ai","deleteMeal"].includes(act) &&
+  if (["daily","review","fitness","monitoring","trend","mine","reports","ai","deleteMeal"].includes(act) &&
       !foodEditor.allowDiscard()) return
   if (act === "fitness") return fitness()
   if (act.startsWith("fit-")) return fitnessAction(act,id,button)
   if (act === "monitoring") return monitoring(id || $("#date")?.value || today())
   if (act.startsWith("mon-")) return monitoringAction(act,id,button)
   switch (act) {
+    case "review": return showReview($("#date")?.value||today())
+    case "reviewDays": return showReview($("#reviewDay").value,Number(id))
+    case "favorite": {
+      const name=prompt("收藏为菜谱或套餐，请填写名称")
+      if(name?.trim()){await api("/nutrition/templates","POST",{meal_id:Number(id),name});notice("已收藏")}
+      return
+    }
+    case "recipes": return showRecipes()
+    case "dropRecipe":
+      if(confirm("移除这项收藏？"))await api("/nutrition/templates?id="+id,"DELETE")
+      return showRecipes()
+    case "photoView":{
+      const r=await fetch(API_BASE_URL+"/fitness/photo?date="+id,{headers:{Authorization:"Bearer "+token}})
+      if(!r.ok)throw Error("照片读取失败")
+      const url=URL.createObjectURL(await r.blob())
+      $("#photoView").src=url
+      setTimeout(()=>URL.revokeObjectURL(url),30000)
+      return
+    }
+    case "photoDelete":
+      if(confirm("删除这张照片？"))await api("/fitness/photo?date="+id,"DELETE")
+      return showReview($("#reviewDay").value,Number($("#reviewDay").dataset.days)||7)
     case "daily": return daily(id || today())
     case "refreshMeals": return refreshMeals(id)
     case "create-day":
@@ -479,7 +556,18 @@ async function action(button) {
     case "range": return trend(id)
     case "mine": return mine()
     case "reports": return reports()
-    case "page": return reports(Number(id))
+    case "page": return reports(Number(id),$("#searchReports").elements.q.value,$("#searchReports").elements.date.value)
+    case "original": {
+      const response=await fetch(API_BASE_URL+"/reports/"+id+"/original",{headers:{Authorization:"Bearer "+token}})
+      if (!response.ok) throw new Error("原件读取失败")
+      const url=URL.createObjectURL(await response.blob())
+      const a=document.createElement("a")
+      a.href=url
+      a.download="report."+(response.headers.get("Content-Type").includes("pdf")?"pdf":"image")
+      a.click()
+      setTimeout(()=>URL.revokeObjectURL(url),60000)
+      return
+    }
     case "report": return report(id)
     case "recognize": return recognize(id)
     case "add": $("#rows").insertAdjacentHTML("beforeend",indicator()); break
@@ -499,6 +587,12 @@ async function action(button) {
     case "deleteMeal":
       if (!confirm("删除这条饮食记录？")) return
       return changeMeal($("#date").value,() => api("/meals/"+id,"DELETE"),id)
+    case "closeAccount":{
+      if(prompt("将永久删除账号与个人健康数据，输入“永久注销”确认")!=="永久注销")return
+      const r=await api("/me/account","DELETE",{confirmation:"永久注销"})
+      login()
+      return notice(r.pending_files?"已注销，部分文件待清理，请联系管理员":"已注销")
+    }
     case "withdraw":
       if (!confirm("确认撤回授权？撤回后将暂停健康功能。")) return
       await api("/me/consents/withdraw","POST",{confirmation:"撤回授权"})
@@ -543,6 +637,11 @@ document.addEventListener("input",event => {
   if (event.target.closest("#indicators")) markDirty()
 })
 document.addEventListener("change",({target}) => {
+  if (target.id === "reviewDay") {
+    const selected=target.value
+    target.value=target.defaultValue
+    if (selected && selected <= today()) run(()=>showReview(selected,Number(target.dataset.days)||7))
+  }
   if (target.id === "date") {
     const date = target.value
     target.value = target.defaultValue

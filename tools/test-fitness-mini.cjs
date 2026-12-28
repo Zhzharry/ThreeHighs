@@ -53,26 +53,27 @@ async function setup({ id = 5, storage = new Map(), plans = [], list, baseUrl } 
     getStorageSync: key => storage.get(key),
     setStorageSync: (key, v) => storage.set(key, clone(v)),
     removeStorageSync: key => storage.delete(key),
-    pageScrollTo() {}, stopPullDownRefresh() {}, navigateTo: v => { state.nav = v.url }
+    pageScrollTo() { state.scrollTab = page.data.tab }, stopPullDownRefresh() {}, navigateTo: v => { state.nav = v.url }
   }
   vm.runInNewContext(js, {
     Page: options => { page = options }, wx,
     require(name) {
       if (name === "../../services/api") return api
       assert.equal(name, "../../services/exercises")
-      return [{ name: ex.name, group: "背部", mode: ex.mode, equipment: "器械" }]
+      return [{ name: ex.name, group: "背部", mode: ex.mode, equipment: "器械" }, ...require(path.resolve(__dirname, "../frontend/miniprogram/services/exercises"))]
     },
     Date: class extends Date { static now() { return state.now } },
     setTimeout: fn => { state.delayed = fn; return 1 }, clearTimeout: () => { state.delayed = null },
     setInterval: fn => { state.tick = fn; return 1 }, clearInterval: () => { state.tick = null }
   })
-  page.setData = changes => {
+  page.setData = (changes, complete) => {
     for (const [name, value] of Object.entries(changes)) {
       const keys = name.replace(/\[(\d+)\]/g, ".$1").split(".")
       const last = keys.pop()
       const parent = keys.reduce((data, key) => data[key], page.data)
       parent[last] = clone(value)
     }
+    if (complete) complete()
   }
   page.onLoad()
   await page.onShow()
@@ -238,6 +239,95 @@ test("每日来源只读、体测增删、增重目标、能量完整性和回�
   await p.saveForm()
   assert.deepEqual(writes()[4].data, { date, baseline_kcal: 1800, complete: true, meal_revision: "rev-A" })
   assert.equal(s.calls.filter(c => c.url.startsWith("/fitness/overview?")).length, 6)
+})
+
+const wcc = path.join(process.env.WX_COMPILER || "D:/program/tool/微信web开发者工具/code/package.nw/node_modules/wcc-exec", "wcc.exe")
+const compiled = {skip: !fs.existsSync(wcc) && "本地未安装微信 WXML 编译器"}
+function renderFitness(d) {
+  const file = "./pages/fitness/index.wxml"
+  const code = require("node:child_process").execFileSync(wcc, [file], {
+    cwd: path.resolve(__dirname, "../frontend/miniprogram"), encoding: "utf8", windowsHide: true
+  })
+  const ctx = { window: {}, console }
+  vm.runInNewContext(code, ctx)
+  const render = ctx.$gwx(file)
+  function flatten(node) {
+    return typeof node === "string" ? [node] : [node.tag, ...(node.children || []).flatMap(flatten)]
+  }
+  return () => flatten(render(clone(d))).join(" ")
+}
+test("微信编译后的历史页首屏有范围和空状态，筛选展开才挂载原生控件", compiled, async () => {
+  const { p, d } = await setup()
+  const nodes = renderFitness(d)
+  const pending = p.switchTab(ev({ i: 2 }))
+  assert.match(nodes(), /训练历史.*读取中/)
+  await pending
+  assert.match(nodes(), /训练历史.*7 天.*30 天.*90 天.*筛选.*没有匹配的训练.*去记录训练/)
+  assert.doesNotMatch(nodes(), /wx-picker|wx-input|0 次训练/)
+  p.toggleFilter()
+  assert.match(nodes(), /wx-picker.*开始日期.*wx-picker.*结束日期.*wx-input.*查询/)
+  p.toggleFilter()
+  assert.doesNotMatch(nodes(), /wx-picker|wx-input/)
+  Object.assign(d, { history: [workout], total: 1, summary: { count: 1, duration_min: 45 } })
+  assert.match(nodes(), /1 次训练.*45 分钟.*模拟/)
+  assert.doesNotMatch(nodes(), /没有匹配的训练/)
+})
+
+test("历史首屏、取消筛选、按日查看与重置，失败后重试", async () => {
+  const s = await setup()
+  const { p, d } = s
+  await p.switchTab(ev({ i: "2" }))
+  assert.equal(s.scrollTab, 2)
+  assert.equal(d.filterOpen, false)
+  assert.equal(d.historyDays, 30)
+  assert.equal(d.applied.start, "2026-01-03")
+  assert.equal(d.total, 0)
+  assert.equal(d.searching, false)
+  await p.selectHistoryRange(ev({ days: "7" }))
+  assert.equal(d.applied.start, "2026-01-26")
+  p.toggleFilter()
+  p.input(ev({ key: "filter.exercise" }, ex.name))
+  p.toggleFilter()
+  assert.equal(d.filter.exercise, "")
+  p.toggleFilter()
+  p.input(ev({ key: "filter.start" }, "2026-01-30"))
+  await p.search(ev({}, " 高位下拉 "))
+  assert.equal(d.applied.exercise, "高位下拉")
+  assert.equal(d.filterOpen, false)
+  assert.equal(d.historyDays, 0)
+  p.toggleFilter()
+  p.input(ev({ key: "filter.start" }, "2025-01-01"))
+  await p.switchTab(ev({ i: 1 }))
+  await p.switchTab(ev({ i: 2 }))
+  assert.equal(d.applied.start, "2026-01-30")
+  await p.dayHistory()
+  assert.equal(d.applied.start, date)
+  assert.equal(d.applied.end, date)
+  assert.equal(d.filter.exercise, "")
+  s.fail = true
+  await p.clearFilter()
+  assert.equal(d.searchError, "模拟错误")
+  assert.equal(d.searching, false)
+  s.fail = false
+  await p.moreHistory()
+  assert.equal(d.historyDays, 30)
+  assert.equal(d.searchError, "")
+  assert.equal(d.summary.count, 0)
+})
+
+test("历史快速切换时，迟到的空列表不能覆盖新范围", async () => {
+  const s = await setup({ list: () => ({ items: [workout], total: 1, summary: { count: 1 } }) })
+  let done
+  s.intercept = () => new Promise(resolve => { done = resolve })
+  const pending = s.p.switchTab(ev({ i: 2 }))
+  assert.equal(s.d.searching, true)
+  s.intercept = null
+  await s.p.selectHistoryRange(ev({ days: 90 }))
+  done(ok({ items: [], total: 0, summary: { count: 0 } }))
+  await pending
+  assert.equal(s.d.applied.start, "2025-11-04")
+  assert.equal(s.d.history.length, 1)
+  assert.equal(s.d.searching, false)
 })
 
 test("历史精确筛选、分页 PR、编辑前取整次、删除与日期上限", async () => {
@@ -489,4 +579,117 @@ test("相同名称不同器械分开统计个人纪录", async () => {
   const s = await setup({list:()=>({items:[{...workout, exercises:[ex,second]}],total:1,summary:{count:1}})})
   await s.p.switchTab(ev({i:2}))
   assert.equal(s.d.prs.length, 2)
+})
+
+test("编辑首屏先选动作，快捷四组复制数值，逐组完成再保存", compiled, async () => {
+  const {p,d,edit,act,writes} = await setup()
+  const nodes = renderFitness(d)
+  p.start(ev())
+  assert.match(nodes(), /训练类型.*训练日期.*训练动作.*先选一个动作.*高位下拉.*杠铃卧推.*深蹲.*训练时长与体重.*保存本次训练/)
+  assert.doesNotMatch(nodes(), /平均心率|运动距离|休息 60 秒|已完成 0 组|组后休息/)
+  assert.ok(d.saveHint)
+  p.addExercise(ev({quick:0}))
+  assert.equal(d.edit.exercises[0].name,"高位下拉")
+  assert.match(nodes(), /只填一边.*每侧kg.*次数.*完成.*再加 3 组/)
+  edit("weight_kg","40",0,0)
+  edit("reps","8",0,0)
+  await act("done",0)
+  await act("addThree")
+  assert.deepEqual(clone(d.stats),{kg:640,count:1,pending:3})
+  assert.match(nodes(),/组间休息.*跳过休息.*已完成 1 组/)
+  p.restAction(ev({seconds:0}))
+  await act("details",1)
+  assert.match(nodes(),/组后休息（秒）/)
+  edit("rest_seconds","0",0,1)
+  await act("done",1)
+  assert.equal(d.rest,"")
+  await act("done",2)
+  await act("done",3)
+  assert.match(d.saveHint,/时长/)
+  edit("duration_min","40")
+  assert.equal(d.saveHint,"")
+  p.toggleOptions()
+  assert.match(nodes(),/平均心率/)
+  assert.deepEqual(clone(d.stats),{kg:2560,count:4,pending:0})
+  await p.saveEdit()
+  assert.equal(writes()[0].data.exercises[0].sets.length,4)
+  assert.equal(writes()[0].data.duration_min,40)
+})
+
+test("有氧不要求动作，手填和计时切换保留原值，保存采用所选模式", compiled, async () => {
+  const s=await setup()
+  const {p,d,edit,writes}=s
+  const nodes=renderFitness(d)
+  p.start(ev({type:"run"}))
+  assert.match(nodes(), /有氧记录.*手动填写.*训练时长.*运动距离/)
+  assert.doesNotMatch(nodes(),/训练动作|组间休息|先选一个动作|平均心率/)
+  edit("duration_min","60")
+  p.durationMode(ev({mode:"clock"}))
+  assert.match(nodes(),/0:00.*开始计时/)
+  assert.doesNotMatch(nodes(),/训练时长 wx-input/)
+  p.sessionClock(ev())
+  s.now+=91000
+  s.tick()
+  assert.match(nodes(),/按 2 分钟计算/)
+  p.durationMode(ev({mode:"manual"}))
+  assert.equal(d.edit.runningSince,0)
+  assert.equal(d.edit.duration_min,"60")
+  assert.doesNotMatch(nodes(),/1:31/)
+  p.durationMode(ev({mode:"clock"}))
+  p.leaveEditor()
+  p.resume()
+  assert.equal(d.edit.useClock,true)
+  await p.saveEdit()
+  assert.equal(writes()[0].data.duration_min,2)
+  assert.equal(writes()[0].data.useClock,undefined)
+})
+
+test("旧草稿保留手填时长和折叠的选填值，周计划不出现计时功能", compiled, async () => {
+  const {p,d,writes}=await setup()
+  const nodes=renderFitness(d)
+  d.draft={...clone(workout),heart_rate:120,distance_km:5,elapsedMs:24000,exercises:[]}
+  p.resume()
+  assert.equal(d.edit.useClock,false)
+  assert.doesNotMatch(nodes(),/0:24|平均心率/)
+  assert.match(nodes(),/心率 120/)
+  assert.doesNotMatch(nodes(),/距离/)
+  p.toggleOptions()
+  assert.doesNotMatch(nodes(),/距离/)
+  p.addExercise(ev({quick:0}))
+  p.editInput(ev({key:"weight_kg",i:0,j:0},"40"))
+  p.editInput(ev({key:"reps",i:0,j:0},"8"))
+  await p.exerciseAction(ev({action:"done",i:0,j:0}))
+  await p.saveEdit()
+  assert.equal(writes()[0].data.duration_min,45)
+  assert.equal(writes()[0].data.heart_rate,120)
+  assert.equal(writes()[0].data.distance_km,5)
+  p.editPlan(ev())
+  assert.match(nodes(),/编辑周计划.*计划动作.*保存周计划/)
+  assert.doesNotMatch(nodes(),/开始计时|训练时体重|组间休息/)
+})
+
+test("切换训练类型时仅有氧显示和提交距离，力量历史隐藏旧距离", compiled, async () => {
+  const {p,d,edit,act,writes}=await setup({list:()=>({items:[
+    {...workout,distance_km:5}, {...workout,id:8,intensity:"run",name:"跑步",distance_km:3}
+  ],total:2,summary:{count:2}})})
+  const nodes=renderFitness(d)
+  p.start(ev({type:"run"}))
+  edit("distance_km","5")
+  edit("duration_min","40")
+  p.toggleOptions()
+  for (const type of ["general","vigorous","circuit","walk","run","cycle","swim","general"]) {
+    edit("intensity",Object.keys(d.types).indexOf(type))
+    if (["walk","run","cycle","swim"].includes(type)) assert.match(nodes(),/运动距离/)
+    else assert.doesNotMatch(nodes(),/距离/)
+  }
+  p.addExercise(ev({quick:0}))
+  edit("weight_kg","40",0,0)
+  edit("reps","8",0,0)
+  await act("done",0)
+  await p.saveEdit()
+  assert.ok(!("distance_km" in writes()[0].data))
+  await p.switchTab(ev({i:2}))
+  assert.doesNotMatch(nodes(),/5 km/)
+  assert.match(nodes(),/3 km/)
+  assert.equal(p.sessions[0].distance_km,5)
 })

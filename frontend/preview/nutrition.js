@@ -67,7 +67,7 @@ const foodEditor = (() => {
   function history(meal) {
     return `<article class="meal-history" data-id="${esc(meal.id)}">
       <div class="row"><strong>${esc(meal.meal_name || types[meal.meal_type])}</strong>
-      ${control("edit","编辑",meal.id)}${btn("deleteMeal","删除",meal.id,"danger")}</div>
+      ${btn("favorite","收藏",meal.id)}${control("edit","编辑",meal.id)}${btn("deleteMeal","删除",meal.id,"danger")}</div>
       ${meal.foods.map(f => `<div class="meal-item">
         <b>${esc(f.name)}</b>　${esc(f.amount || "份量未填")}
         <small>${description(f.estimate,statusOf(f.estimate,f.amount))}</small>
@@ -83,6 +83,12 @@ const foodEditor = (() => {
       <div class="row"><h2>饮食记录</h2><small>当日已保存 · ${meals.length} 餐 / ${foods.length} 项食物</small></div>
       ${summary(foods,meals.some(m => !m.foods.length))}
       <small>总糖包括食物本身的糖。盐为钠换算的食盐当量。缺项不计入小计。</small>
+      <details><summary>一句话记餐 · 收藏套餐 · 包装营养表</summary>
+        <form id="parseMeal"><label>饮食描述<input name="text" required placeholder="早餐两个鸡蛋、150克米饭"></label>${submit("生成草稿")}</form>
+        <form id="labelMeal"><label>食用量（与标签同单位，克或毫升）<input type="number" name="serving" min="0.01" max="5000" step="0.01" placeholder="100"></label><label>每100克或100毫升单列标签<input type="file" name="file" required accept="image/*"></label>${submit("识别营养表")}</form>
+        <small>识别时按食用量换算。请核对标签单位，之后修改份量时需同步调整手填的营养值。</small>
+        ${btn("recipes","复用收藏或最近餐食")}<div id="recipes"></div>
+      </details>
       <div id="meal-history">${meals.map(history).join("") || empty("当日暂无饮食记录")}</div>
       <form id="meal" data-id="${esc(recordId)}">
         <div class="row meal-head">
@@ -271,6 +277,12 @@ const foodEditor = (() => {
       const foods = meal ? historyFoods(meal) : []
       for (const food of foods.length ? foods : [{}]) addRow(list,food)
       renumber()
+    }
+    form.useDraft=meal=>{
+      load({...meal,id:null})
+      form.querySelector("button[type=submit]").textContent="确认添加"
+      form.dataset.dirty="1"
+      form.scrollIntoView({block:"start"})
     }
     load()
     form.closest("#nutrition").addEventListener("click",event => {

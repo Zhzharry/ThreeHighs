@@ -46,7 +46,13 @@ Component({
   },
 
   data: {
-    isUseNewCanvas: false
+    isUseNewCanvas: true
+  },
+
+  detached() {
+    this.detachedCanvas = true;
+    this.chart = null;
+    this.canvasNode = null;
   },
 
   ready: function () {
@@ -83,7 +89,11 @@ Component({
       const canUseNewCanvas = compareVersion(version, '2.9.0') >= 0;
       const forceUseOldCanvas = this.data.forceUseOldCanvas;
       const isUseNewCanvas = canUseNewCanvas && !forceUseOldCanvas;
-      this.setData({ isUseNewCanvas });
+      if (this.detachedCanvas) return;
+      if (this.data.isUseNewCanvas !== isUseNewCanvas) {
+        this.setData({ isUseNewCanvas }, () => this.init(callback));
+        return;
+      }
 
       if (forceUseOldCanvas && canUseNewCanvas) {
         console.warn('开发者强制使用旧canvas,建议关闭');
@@ -123,6 +133,7 @@ Component({
       const canvasDpr = 1
       var query = wx.createSelectorQuery().in(this);
       query.select('.ec-canvas').boundingClientRect(res => {
+        if (this.detachedCanvas || !res) return;
         if (typeof callback === 'function') {
           this.chart = callback(canvas, res.width, res.height, canvasDpr);
         }
@@ -147,6 +158,7 @@ Component({
         .select('.ec-canvas')
         .fields({ node: true, size: true })
         .exec(res => {
+          if (this.detachedCanvas || !res || !res[0] || !res[0].node) return;
           const canvasNode = res[0].node
           this.canvasNode = canvasNode
 

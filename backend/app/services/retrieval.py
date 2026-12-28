@@ -367,6 +367,17 @@ def _workouts(uid, day):
         )
 
 
+# Remove conversational framing only at the edges, before deciding whether
+# "我" refers to a personal diary or is just part of "我想知道…".
+def _food_question(query):
+    query = re.sub(
+        r"^(?:(?:请问(?:一下)?|我想(?:问问|问一下|问|知道|了解)|能不能告诉我|可以告诉我|告诉我|帮我查(?:一下|查)?)[，,：:\s]*)+",
+        "", query.strip(),
+    )
+    query = re.sub(r"[呢啊呀吗嘛吧哦啦？?！!，,。~～\s]+$", "", query)
+    return re.sub(r"多[杀勺]$", "多少", query)
+
+
 def _public(query, topics):
     if "公告" in topics:
         for row in (
@@ -383,17 +394,16 @@ def _public(query, topics):
         or not topics.intersection(NUTRIENTS.values())
     ):
         return
-    amount = re.search(
-        r"\d+(?:\.\d+)?\s*(?:克|g|千克|公斤|kg|碗|个|份)", query, re.IGNORECASE
-    )
+    portion = r"(?:\d+(?:\.\d+)?|[一二两三四五六七八九十百半]+)\s*(?:千克|公斤|克|kg|g|碗|个|份|杯|毫升|ml|片|根)半?"
+    amount = re.search(portion, query, re.IGNORECASE)
     name = re.sub(
-        r"(?:每)?\d+(?:\.\d+)?\s*(?:克|g|千克|公斤|kg|碗|个|份)",
+        r"(?:每)?" + portion,
         "",
         query,
         flags=re.IGNORECASE,
     )
     name = re.sub(
-        r"请问|查询|多少|能量|卡路里|千卡|大卡|热量|营养成分|蛋白质|膳食纤维|碳水化合物|碳水|脂肪|含糖量|总糖|盐分|食盐|有|的|含|是|[？?，。 ]",
+        r"我想知道|我想问|今天|今日|昨天|我|吃了?|请问|查询|大约|大概|多少|能量|卡路里|千卡|大卡|热量|营养成分|蛋白质|膳食纤维|碳水化合物|碳水|脂肪|含糖量|总糖|盐分|食盐|有|的|含|是|[？?，。 ]",
         "",
         name,
     ).strip()
@@ -443,17 +453,21 @@ def ranked_answer(user_id, content, use_daily_context=True, related_date=None):
         day = today - timedelta(days=1)
     elif "今天" in content or "今日" in content:
         day = today
-    elif "最近" in content or "历史" in content:
+    elif any(word in content for word in ("最近", "历史", "上次")) or (
+        "报告" in content and day == today
+    ):
         day = None
     topics = _topics(query)
     if re.search("诊断|吃什么药|药量|停药|加药|减药|用药剂量|处方|确诊", query):
         return _reply(
             [], "这里仅支持查询健康记录，无法提供诊断或调整药物，请咨询医生。"
         )
+    food_query = _food_question(query) if topics.intersection(NUTRIENTS.values()) else query
     public = (
         []
-        if re.search("我|今天|今日|昨天|最近|记录|餐|吃了|摄入", query)
-        else list(_public(query, topics))
+        if re.search("我|今天|今日|昨天|最近|记录|餐|吃了|摄入", food_query)
+        and not re.search(r"[0-9一二两三四五六七八九十百半]\s*(?:千克|公斤|克|kg|g|碗|个|份|杯|毫升|ml|片|根)", query, re.I)
+        else list(_public(food_query, topics))
     )
     personal = []
     if use_daily_context:
@@ -480,7 +494,7 @@ def ranked_answer(user_id, content, use_daily_context=True, related_date=None):
             if use_daily_context
             else "个人记录检索已关闭，未找到匹配的公开资料。"
         )
-        return _reply([], msg)
+        return dict(_reply([], msg), empty_search=True)
     return _reply(chosen, "以下来自已保存的记录或食物成分表，仅供核对。")
 
 

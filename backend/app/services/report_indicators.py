@@ -389,5 +389,17 @@ def validate_items(items):
             "high",
         ):
             raise ReportError(f"第 {i} 项状态或风险等级无效")
+        interval = (row["reference_range"] or "").strip()
+        if re.fullmatch(NUM, value) and re.fullmatch(RANGE, interval):
+            status = _status(value, set(), interval)
+            risk = (
+                "low"
+                if status in ("unknown", "normal")
+                else "high"
+                if risk == "high"
+                else "medium"
+            )
+        elif status == "unknown":
+            risk = "low"
         cleaned.append(dict(row, value=value, status=status, risk_level=risk))
     return cleaned

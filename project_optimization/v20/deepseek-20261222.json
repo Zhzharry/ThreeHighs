@@ -1,0 +1,17 @@
+{
+  "time": "2026-12-22T21:45:28+08:00",
+  "passed": true,
+  "confirmed_tokens": 352,
+  "requests": [
+    {
+      "mode": "deepseek",
+      "provider_status": "ok",
+      "total_tokens": 174
+    },
+    {
+      "mode": "deepseek",
+      "provider_status": "ok",
+      "total_tokens": 178
+    }
+  ]
+}

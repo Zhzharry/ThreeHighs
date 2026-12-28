@@ -9,6 +9,16 @@ const types = {
   general: "常规力量", vigorous: "高强度力量", circuit: "循环训练",
   walk: "步行", run: "跑步", cycle: "骑行", swim: "游泳"
 }
+const modeTips = {
+  per_side: "只填一边的重量，系统会把左右两侧加起来。",
+  total: "填写器械显示的总重量。用杠铃时，记得算上杆重。",
+  single: "一次只练一侧，左右两侧分别记一组。",
+  bodyweight: "只填额外负重。没有额外负重时填 0。",
+  assisted: "填写器械提供的辅助重量，不计入训练总重量。",
+  timed: "填每组坚持的秒数，不计入训练总重量。"
+}
+const quickMoves = ["高位下拉", "杠铃卧推", "深蹲"].map(name =>
+  library.find(ex => ex.name === name)).filter(Boolean)
 const weekdays = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
 const cardio = key => ["walk", "run", "cycle", "swim"].includes(key)
 const dayMs = 86400000
@@ -145,7 +155,9 @@ Page({
   data: {
     tabs: ["训练", "体重与能量", "历史"], tab: 0, screen: "home",
     modeIndexes: Object.keys(modes).reduce((index, key, i) => ({ ...index, [key]: i }), {}),
-    weekdays, modes, types, modeNames: Object.values(modes), typeNames: Object.values(types),
+    weekdays, modes, types, modeTips, quickMoves,
+    optionsOpen:false, clockMinutes:0, saveHint:"",
+    modeNames: Object.values(modes), typeNames: Object.values(types),
     groups: ["全部", "收藏", ...new Set(library.map(ex => ex.group))],
     date: "", today: "", days: 30, ranges: [7, 30, 90, 365],
     overview: null, plans: [], week: [], dayPlans: [], chart: {}, rows: [],
@@ -153,7 +165,8 @@ Page({
     checkingMeals: false, mealError: "", mealsChanged: false, fromDaily: false,
     draft: null, favorites: [], localWarning: "", elapsed: "0:00", rest: "", edit: null, plan: false,
     query: "", group: "全部", choices: [], custom: { name: "", mode: "total", equipment: "" },
-    filter: {}, history: [], total: 0, summary: null, prs: [], showPR: false,
+    filter: {}, filterOpen: false, historyRanges: [7, 30, 90], historyDays: 30,
+    history: [], total: 0, summary: null, prs: [], showPR: false,
     searching: false, searchError: "", expanded: -1, applied: null
   },
 
@@ -193,7 +206,7 @@ Page({
     const token = this.refreshToken = {}
     const { date, days, tab } = this.data
     this.historyToken = {}
-    this.setData({ loading: true, searching: false, error: "", form: "" })
+    this.setData({ loading: true, searching: false, error: "", form: "", ...this.cancelHistoryDraft() })
     try {
       const [overview, plans, profile] = await Promise.all([
         request("overview?date=" + date + "&days=" + days),
@@ -252,7 +265,8 @@ Page({
       form: "", fields: {}, checkingMeals: false, mealError: "", mealsChanged: false, fromDaily: false,
       overview: null, plans: [], dayPlans: [], week: [], chart: {}, rows: [], goalWidth: 0, dailyOnly: false,
       history: [], detail: null, applied: null, expanded: -1, summary: null, total: 0, prs: [], showPR: false,
-      "filter.exercise": "", localWarning: "", busy: false, loading: false, searching: false, error: "", searchError: ""
+      filter: { start: shift(this.data.date, -29), end: this.data.date, exercise: "" },
+      filterOpen: false, historyDays: 30, localWarning: "", busy: false, loading: false, searching: false, error: "", searchError: ""
     })
     if (!key) {
       const profile = await api.getMineProfile()
@@ -276,9 +290,9 @@ Page({
   switchTab(e) {
     const tab = Number(e.currentTarget.dataset.i)
     if (this.data.loading || this.data.busy || tab === this.data.tab) return
-    this.setData({ tab, form: "" })
-    top()
-    if (tab === 2) return this.search()
+    if (tab === 2) return this.loadHistory(this.data.filter, true)
+    this.historyToken = null
+    this.setData({ tab, form: "", searching: false, ...this.cancelHistoryDraft() }, top)
   },
   changeDate(e) {
     const date = e.currentTarget.dataset.date || e.detail.value
@@ -400,10 +414,30 @@ Page({
 
   // A plan uses the same set editor, but never replaces a workout draft.
   openEditor(edit, plan = false) {
-    this.setData({ edit, plan, screen: "editor" })
+    // PUT replaces the entire workout. Preserve only a previously saved strength distance.
+    if (!plan && edit.id && edit.originalStrengthDistance === undefined) {
+      edit.originalStrengthDistance = cardio(edit.intensity) ? "" : (edit.distance_km ?? "")
+    }
+    // Older drafts can contain both a paused timer and a manually entered duration.
+    if (!plan && edit.useClock == null) {
+      edit.useClock = !!(edit.runningSince || (edit.elapsedMs && !text(edit.duration_min)))
+    }
+    this.setData({ edit, plan, screen: "editor", optionsOpen:false, clockMinutes:0 })
     this.syncEdit()
     this.runTimer()
     top()
+  },
+  async repeatLast(){
+    if(this.data.draft) return tip("请先处理训练草稿")
+    const {date,overview}=this.data
+    try {
+      const {training}=await request("progress?date="+date)
+      if (this.closed || date!==this.data.date || this.data.draft) return
+      const w=training.last
+      if(!w) return tip("还没有训练记录")
+      this.openEditor({name:w.name,date,intensity:w.intensity,weight_kg:overview.weight_kg||w.weight_kg,
+        duration_min:"",distance_km:"",note:"",exercises:editable(w.exercises,false)})
+    } catch (e) { tip(e.message) }
   },
   start(e) {
     const { draft, overview, date, dayPlans } = this.data
@@ -452,10 +486,44 @@ Page({
       return this.write("plans", "PUT", { items })
     }
   },
+  toggleOptions() {
+    this.setData({optionsOpen:!this.data.optionsOpen})
+  },
+  jumpToDuration() {
+    wx.pageScrollTo({selector:"#session-duration",duration:200})
+  },
+  durationMode(e) {
+    const {edit, plan, busy} = this.data
+    const useClock = e.currentTarget.dataset.mode === "clock"
+    if (busy || plan || !edit || useClock === edit.useClock) return
+    const patch = {"edit.useClock":useClock}
+    if (!useClock && edit.runningSince) {
+      patch["edit.elapsedMs"] = this.elapsedMs(edit)
+      patch["edit.runningSince"] = 0
+    }
+    this.syncEdit(patch)
+    this.runTimer()
+  },
+  missingForSave(edit, plan, stats) {
+    if (!text(edit.name)) return plan ? "请填写计划名称" : "请在更多信息里填写训练名称"
+    if (plan) return ""
+    if (["walk","run"].includes(edit.intensity) && text(edit.grade_pct) && !text(edit.distance_km)) {
+      return "填写坡度时需要距离，或在更多信息中清空坡度"
+    }
+    if (!stats.count && (edit.exercises.length || !cardio(edit.intensity))) {
+      return edit.exercises.length ? "填好一组后，点右侧的“完成”" : "先添加一个动作，完成至少一组"
+    }
+    if (!(Number(edit.weight_kg) >= 20 && Number(edit.weight_kg) <= 300)) return "请填写训练时体重（20–300 kg）"
+    if (edit.useClock) return ""
+    const minutes = Number(edit.duration_min)
+    if (!Number.isInteger(minutes) || minutes < 1 || minutes > 1440) return "请填写训练时长，或选择计时"
+    return ""
+  },
   syncEdit(changes = {}) {
     if (Object.keys(changes).length) this.setData(changes)
     const { edit, plan } = this.data
-    this.setData({ stats: totals(edit.exercises, plan), isCardio: cardio(edit.intensity), typeIndex: Math.max(0, Object.keys(types).indexOf(edit.intensity)) })
+    const stats = totals(edit.exercises, plan)
+    this.setData({ stats, saveHint:this.missingForSave(edit, plan, stats), isCardio: cardio(edit.intensity), typeIndex: Math.max(0, Object.keys(types).indexOf(edit.intensity)) })
     if (!plan) {
       if (Object.keys(changes).length && this.data.draft) {
         const patch = {}
@@ -488,7 +556,13 @@ Page({
     this.filterLibrary()
     top()
   },
-  closeLibrary() { this.setData({ screen: "editor" }); top() },
+  closeLibrary() {
+    const index = this.data.edit.exercises.length - 1
+    this.setData({ screen: "editor" }, () => {
+      if (index > 0) wx.pageScrollTo({selector:"#exercise-" + index, duration:0})
+      else top()
+    })
+  },
   filterLibrary(e) {
     if (e) {
       const { group } = e.currentTarget.dataset
@@ -517,15 +591,18 @@ Page({
     tip(added ? "已收藏" : "已取消收藏")
   },
   addExercise(e) {
-    const { i } = e.currentTarget.dataset
+    const { i, quick } = e.currentTarget.dataset
     const { choices, custom, edit } = this.data
-    const ex = i == null ? custom : choices[i]
+    if (edit.exercises.length >= 50) return tip("一次训练最多 50 个动作")
+    if (edit.exercises.reduce((n, ex) => n + ex.sets.length, 0) >= 200) return tip("一次训练最多 200 组")
+    const ex = quick != null ? quickMoves[quick] : i == null ? custom : choices[i]
     if (!text(ex.name)) return tip("请填写动作名称")
     const item = {
       name: text(ex.name), equipment: text(ex.equipment), mode: ex.mode,
       sets: [{ weight_kg: ex.mode === "bodyweight" ? 0 : "", reps: "", seconds: "", rest_seconds: 60, done: false }]
     }
     this.syncEdit({ "edit.exercises": edit.exercises.concat(item) })
+    if (quick != null) return
     if (i == null) this.closeLibrary()
     else tip("已加入 · " + item.name)
   },
@@ -538,15 +615,19 @@ Page({
       if (await confirm("移除动作？", "该动作下的所有组将一同移除。")) {
         this.syncEdit({ "edit.exercises": edit.exercises.filter((_, n) => n !== Number(i)) })
       }
-    } else if (action === "add") {
+    } else if (action === "add" || action === "addThree") {
+      const amount = action === "addThree" ? 3 : 1
+      const total = edit.exercises.reduce((n, ex) => n + ex.sets.length, 0)
+      if (sets.length + amount > 100 || total + amount > 200) return tip("每个动作最多 100 组，每次训练最多 200 组")
       const last = sets[sets.length - 1]
-      this.syncEdit({ [path]: sets.concat({ ...last, done: false, note: "", expanded: false }) })
+      const copies = Array.from({length:amount}, () => ({...last, done:false, note:"", expanded:false}))
+      this.syncEdit({ [path]: sets.concat(copies) })
     } else if (action === "delete") {
       if (sets.length === 1) return tip("最后一组请移除动作")
       this.syncEdit({ [path]: sets.filter((_, n) => n !== Number(j)) })
     } else if (action === "details") {
       this.syncEdit({ [path + "[" + j + "].expanded"]: !sets[j].expanded })
-    } else if (!plan) {
+    } else if (action === "done" && !plan) {
       const done = !sets[j].done
       if (done) {
         try { serializeExercises([{ ...edit.exercises[i], sets: [{ ...sets[j], done }] }], false) }
@@ -572,6 +653,7 @@ Page({
     if (fill && !ms) return tip("请先开始计时")
     if (fill && ms > 86400000) return tip("已超过一天，请手动填写时长")
     const patch = {
+      "edit.useClock": !fill,
       "edit.elapsedMs": ms,
       "edit.runningSince": fill || edit.runningSince ? 0 : Date.now()
     }
@@ -590,8 +672,9 @@ Page({
       const seconds = Math.max(0, Math.ceil(((end || 0) - Date.now()) / 1000))
       this.setData({ rest: seconds ? Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0") : "" })
       if (active) {
-        const time = Math.floor(this.elapsedMs(active) / 1000)
-        this.setData({ elapsed: Math.floor(time / 60) + ":" + String(time % 60).padStart(2, "0") })
+        const ms = this.elapsedMs(active)
+        const time = Math.floor(ms / 1000)
+        this.setData({ clockMinutes:ms > 86400000 ? -1 : ms ? Math.max(1, Math.round(ms/60000)) : 0, elapsed: Math.floor(time / 60) + ":" + String(time % 60).padStart(2, "0") })
       }
       if (!seconds) {
         if (!running) clearInterval(this.timer)
@@ -608,6 +691,7 @@ Page({
   },
   async saveEdit() {
     const { edit, plan, stats, plans, date } = this.data
+    if (this.data.busy || !edit) return
     try {
       const name = required(edit.name, plan ? "计划名称" : "训练名称")
       const exercises = serializeExercises(edit.exercises, plan)
@@ -622,14 +706,22 @@ Page({
       }
       if (!exercises.length && !cardio(edit.intensity)) return tip("请添加动作并完成组次")
       if (!edit.date || edit.date > today()) return tip("请选择有效训练日期")
+      const elapsed = edit.useClock ? this.elapsedMs(edit) : 0
+      if (edit.useClock && !elapsed) return tip("请先开始计时或手填时长")
+      if (elapsed > 86400000) return tip("计时超过一天，请手填时长")
+      const minutes = edit.useClock ? Math.max(1, Math.round(elapsed / 60000)) : edit.duration_min
       const body = {
         date: edit.date, name, intensity: edit.intensity, exercises,
         weight_kg: number(edit.weight_kg, "体重（20–300 kg）", 20, false, 300),
-        duration_min: number(edit.duration_min, "时长（1–1440 分钟）", 1, true, 1440)
+        duration_min: number(minutes, "时长（1–1440 分钟）", 1, true, 1440)
       }
-      if (text(edit.distance_km)) body.distance_km = number(edit.distance_km, "距离", 0)
+      if(text(edit.heart_rate))body.heart_rate=number(edit.heart_rate,"平均心率",1,true,300)
+      if(["walk","run"].includes(edit.intensity)&&text(edit.grade_pct))body.grade_pct=number(edit.grade_pct,"坡度",0,false,25)
+      const distance = cardio(edit.intensity) ? edit.distance_km : edit.originalStrengthDistance
+      if (text(distance)) body.distance_km = number(distance, "距离", 0)
       if (text(edit.note)) body.note = text(edit.note)
-      if (stats.pending && !await confirm("仅保存已完成组？", "还有 " + stats.pending + " 组未勾选，保存后将丢弃。")) return
+      if (stats.pending && !await confirm("仅保存已完成的 " + stats.count + " 组？", "还有 " + stats.pending + " 组未完成，保存后将丢弃。")) return
+      if (this.closed || edit !== this.data.edit) return
       return this.write(edit.id ? "workouts/" + edit.id : "workouts", edit.id ? "PUT" : "POST", body, () => {
         this.clearDraft()
         const moved = edit.date !== this.data.date
@@ -643,34 +735,56 @@ Page({
 
   dayHistory() {
     const date = this.data.date
-    this.setData({ tab: 2, filter: { start: date, end: date, exercise: "" } })
-    top()
-    return this.search()
+    return this.loadHistory({ start: date, end: date, exercise: "" }, true)
   },
-  clearFilter() {
+  cancelHistoryDraft() {
+    if (!this.data.filterOpen) return {}
+    return { filterOpen: false, filter: { ...this.data.applied } }
+  },
+  toggleFilter() {
+    this.setData(this.data.filterOpen ? this.cancelHistoryDraft() : { filterOpen: true })
+  },
+  selectHistoryRange(e) {
+    return this.applyHistoryRange(Number(e.currentTarget.dataset.days))
+  },
+  clearFilter() { return this.applyHistoryRange(30) },
+  applyHistoryRange(days) {
+    if (!this.data.historyRanges.includes(days)) return
     const end = this.data.date
-    this.setData({ filter: { start: shift(end, -29), end, exercise: "" } })
-    return this.search()
+    return this.loadHistory({ start: shift(end, 1 - days), end, exercise: "" })
   },
-  async search() {
-    const { start, end, exercise } = this.data.filter
+  search(event) {
+    const filter = this.data.filter
+    return this.loadHistory({ ...filter, exercise: event?.detail?.value ?? filter.exercise })
+  },
+  loadHistory({ start, end, exercise }, entering = false) {
     if (end < start || end > today() || shift(start, 365) < end) return tip("日期范围应为 1–366 天")
     const applied = { start, end, exercise: text(exercise) }
+    const historyDays = !applied.exercise && end === this.data.date
+      ? this.data.historyRanges.find(n => shift(end, 1 - n) === start) || 0 : 0
     this.historyToken = {}
     this.sessions = []
-    this.setData({ applied, detail: null, history: [], total: 0, summary: null, expanded: -1, prs: [], showPR: false })
+    // Render the new panel and clear stale results before resetting the scroll position.
+    this.setData({
+      tab: 2, form: "", filter: { ...applied }, filterOpen: false, historyDays,
+      applied, detail: null, history: [], total: 0, summary: null, expanded: -1, prs: [], showPR: false,
+      searching: true, searchError: ""
+    }, entering ? top : undefined)
     return this.fetchPage(1)
   },
   async fetchPage(page) {
     const token = this.historyToken
     const { start, end, exercise } = this.data.applied
-    this.setData({ searching: true, searchError: "" })
+    if (!this.data.searching) this.setData({ searching: true, searchError: "" })
     try {
       const data = await request(listPath(start, end, exercise, page))
       if (token !== this.historyToken || this.closed) return
       // Pass only the expanded session's set list across the view bridge.
       this.sessions.push(...data.items)
-      const history = this.data.history.concat(data.items.map(({ exercises, ...summary }) => summary))
+      const history = this.data.history.concat(data.items.map(({ exercises, ...summary }) => {
+        if (!cardio(summary.intensity)) delete summary.distance_km
+        return summary
+      }))
       this.setData({ history, total: data.total, summary: data.summary, prs: records(this.sessions), page })
     } catch (err) {
       if (token === this.historyToken && !this.closed) this.setData({ searchError: err.message || "读取失败" })
@@ -722,6 +836,7 @@ Page({
         name, intensity, id: editing ? item.id : null, date: editing ? item.date : today(),
         weight_kg: editing ? item.weight_kg : this.data.overview.weight_kg || "",
         duration_min: editing ? item.duration_min : "", distance_km: editing && distance_km != null ? distance_km : "",
+        heart_rate:editing?item.heart_rate??"":"",grade_pct:editing?item.grade_pct??"":"",
         note: editing ? note || "" : "", exercises: editable(item.exercises, editing)
       })
     } catch (err) { tip(err.message) }

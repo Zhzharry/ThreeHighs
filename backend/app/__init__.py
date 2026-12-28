@@ -172,6 +172,8 @@ def create_app(config_class=Config):
         if request.mimetype == "multipart/form-data" and request.path in (
             "/api/v1/me/avatar",
             "/api/v1/reports/upload",
+            "/api/v1/fitness/photo",
+            "/api/v1/nutrition/label",
         ):
             return
         body = request.get_json(silent=True)

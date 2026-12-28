@@ -30,6 +30,7 @@ def api_client(tmp_path):
         UPLOAD_FOLDER = str(tmp_path / "uploads")
         SECRET_KEY = "integration-test-secret-key-change-me-123456"
         AUTO_CREATE_TABLES = True
+        DEEPSEEK_API_KEY = ""
         PERSIST_DEMO_STATE = False
         DOMAIN_REPOSITORIES_ENABLED = True
         AUTH_REQUIRED = True
@@ -324,7 +325,32 @@ def test_every_registered_api_endpoint_and_demo_rag(api_client, user_headers, ad
             content_type="multipart/form-data",
         )
     )
+    assert ok(api_client.get("/api/v1/daily-records/summary?date="+today,headers=user_headers))["events"]
+    prog="/api/v1/fitness/progress"
+    photo="/api/v1/fitness/photo"
+    ok(api_client.put(prog,json={"hip":91},headers=user_headers))
+    ok(api_client.get(prog,headers=user_headers))
+    from PIL import Image
+    from io import BytesIO
+    image=BytesIO()
+    Image.new("RGB",(40,40)).save(image,"PNG")
+    ok(api_client.post(photo,data={"file":(BytesIO(image.getvalue()),"test.png")},headers=user_headers))
+    assert api_client.get(photo,headers=user_headers).mimetype=="image/jpeg"
+    ok(api_client.delete(photo,headers=user_headers))
+    from PIL import ImageDraw,ImageFont
+    label=Image.new("RGB",(1050,500),"white")
+    ImageDraw.Draw(label).multiline_text((40,40),"Per 100g\nProtein 5g\nFat 12g\nSodium 400mg",font=ImageFont.load_default(size=60),fill="black",spacing=30)
+    img=BytesIO()
+    label.save(img,"PNG")
+    n="/api/v1/nutrition/"
+    ok(api_client.post(n+"label",data={"file":(BytesIO(img.getvalue()),"label.png")},headers=user_headers))
+    ok(api_client.post(n+"parse",json={"text":"两个鸡蛋"},headers=user_headers))
+    key=ok(api_client.post(n+"templates",json={"name":"午饭","foods":[{"name":"米饭","amount":"150g"}]},headers=user_headers))["id"]
+    ok(api_client.get(n+"templates",headers=user_headers))
+    ok(api_client.delete(n+"templates?id="+str(key),headers=user_headers))
+    ok(api_client.get("/api/v1/monitoring/review",headers=user_headers))
     report_id = report_upload["report_id"]
+    assert api_client.get(f"/api/v1/reports/{report_id}/original", headers=user_headers).data.startswith(b"%PDF")
     ok(api_client.post(f"/api/v1/reports/{report_id}/recognize", headers=user_headers))
     progress = {}
     for _ in range(3):
@@ -655,3 +681,8 @@ def test_every_registered_api_endpoint_and_demo_rag(api_client, user_headers, ad
 
     ok(api_client.delete(f"/api/v1/reports/{report_id}", headers=user_headers))
     ok(api_client.post("/api/v1/auth/logout", headers=user_headers))
+    # Disposable fixture account only. No external server configuration.
+    fresh=ok(api_client.post("/api/v1/auth/wechat-login",json={"code":"integration-code"}))
+    closed={"Authorization":"Bearer "+fresh["token"]}
+    ok(api_client.delete("/api/v1/me/account",headers=closed,json={"confirmation":"永久注销"}))
+    assert api_client.get("/api/v1/me/profile",headers=closed).status_code in (401,403)

@@ -146,10 +146,28 @@ def _workout_fields(body):
     volume, count = _totals(exercises)
     met = Decimal(str(MET[intensity]))
 
+    grade = heart = None
+    if body.get("heart_rate") is not None:
+        heart = _number(body, "heart_rate", 1, 300)
+    if body.get("grade_pct") is not None:
+        grade = _number(body, "grade_pct", 0, 25, 2)
+        speed = _number(body, "distance_km", 0, 5000, 3) * 1000 / minutes
+        if intensity == "walk" and 50 <= speed <= 100:
+            oxygen = 3.5 + speed * (0.1 + 1.8 * grade / 100)
+        elif intensity == "run" and 134 < speed <= 400:
+            oxygen = 3.5 + speed * (0.2 + 0.9 * grade / 100)
+        else:
+            raise InvalidInput(
+                "坡度估算只适用于步行 3–6 km/h 或跑步大于 8.04 且不超过 24 km/h，其他情况请留空"
+            )
+        met = Decimal(str(oxygen / 3.5)).quantize(Decimal("0.1"), ROUND_HALF_UP)
+
     def kcal(factor):
         return (factor * weight * minutes / 60).quantize(Decimal("0.01"), ROUND_HALF_UP)
 
     return {
+        "grade_pct": grade,
+        "heart_rate": heart,
         "record_date": day,
         "name": _text(body.get("name"), "训练名", 100, required=True),
         "weight_kg": weight,
@@ -188,6 +206,15 @@ def _plan_items(body, today):
 def _serialize(row):
     return {
         "id": row.id,
+        **(
+            {
+                "grade_pct": float(row.grade_pct),
+                "speed_kmh": round(float(row.distance_km) * 60 / row.duration_min, 2),
+            }
+            if row.grade_pct is not None
+            else {}
+        ),
+        **({"heart_rate": row.heart_rate} if row.heart_rate is not None else {}),
         "date": row.record_date.isoformat(),
         "name": row.name,
         "weight_kg": float(row.weight_kg),

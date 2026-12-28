@@ -5,6 +5,8 @@ const contexts = [
   { key: "evening", label: "晚间" },
   { key: "fasting", label: "空腹" },
   { key: "postmeal", label: "餐后" },
+  { key: "premeal", label: "餐前" },{ key: "post1h", label: "餐后1小时" },
+  { key: "post2h", label: "餐后2小时" },{ key: "bedtime", label: "睡前" },{ key: "random", label: "随机" },
   { key: "before_exercise", label: "运动前" },
   { key: "after_exercise", label: "运动后" },
   { key: "lab", label: "化验" },

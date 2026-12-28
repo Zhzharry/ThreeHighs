@@ -6,6 +6,7 @@ from sqlalchemy import inspect
 
 from app.extensions import db
 from app.models import (
+    BodyDetail, MealTemplate,
     BodyMeasurement,
     EnergyLog,
     WeightGoal,
@@ -94,6 +95,8 @@ def export_user_data(user_id):
         "consent": _serialize(UserConsent.query.filter_by(user_id=user_id).one_or_none()),
         "daily_records": _rows(DailyRecord, user_id),
         "body_measurements": _rows(BodyMeasurement, user_id),
+        "body_details": _rows(BodyDetail,user_id,excluded={"photo"}),
+        "meal_templates": _rows(MealTemplate,user_id),
         "energy_logs": _rows(EnergyLog, user_id),
         "weight_goals": _rows(WeightGoal, user_id),
         "workouts": _rows(Workout, user_id),

@@ -1,3 +1,6 @@
+from concurrent.futures import ThreadPoolExecutor
+from threading import BoundedSemaphore
+from app.repositories import ReportRepository
 from datetime import date
 from pathlib import Path
 from uuid import uuid4
@@ -70,8 +73,19 @@ class ReportUploadResource(UserReportResource):
                 raise ValueError
         except ValueError:
             return fail("报告日期需为有效的 YYYY-MM-DD")
+        if report_date > today_str():
+            return fail("体检日期不能晚于今天")
         content = read_bytes(upload.stream)
         validate_upload(content, suffix)
+        from hashlib import sha256
+        from app.models import MedicalReport
+
+        digest = sha256(content).hexdigest()
+        previous = MedicalReport.query.filter_by(
+            user_id=current_user_id(), ocr_doc_id=digest
+        ).first()
+        if previous and request.form.get("duplicate") == "reject":
+            return fail("相同报告已经上传，请查看上传历史", 40901, 409)
         root = upload_root()
         path = root / f"{uuid4().hex}{suffix}"
         created = False
@@ -83,6 +97,7 @@ class ReportUploadResource(UserReportResource):
             return success(
                 store.upload_report(
                     file_name=name,
+                    digest=digest,
                     file_type=file_type,
                     source=source,
                     report_date=report_date,
@@ -100,18 +115,49 @@ class ReportUploadResource(UserReportResource):
             return fail("报告保存失败，请重试", 50001, 500)
 
 
+_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="report")
+_slots = BoundedSemaphore(3)
+
+
+def _worker(app, fn, args):
+    try:
+        with app.app_context():
+            fn(*args)
+    finally:
+        _slots.release()
+
+
 class ReportRecognizeResource(UserReportResource):
     def post(self, report_id):
-        return _result(store.start_recognition(report_id, current_user_id()))
+        if request.args.get("background") != "1":
+            return _result(store.start_recognition(report_id, current_user_id()))
+        if not _slots.acquire(False):
+            return fail("识别队列繁忙，请稍后重试", 42901, 429)
+        scheduled = False
+
+        def enqueue(fn, *args):
+            nonlocal scheduled
+            _pool.submit(_worker, current_app._get_current_object(), fn, args)
+            scheduled = True
+
+        try:
+            return _result(
+                ReportRepository.start(report_id, current_user_id(), submit=enqueue)
+            )
+        finally:
+            if not scheduled:
+                _slots.release()
 
 
 class ReportProgressResource(UserReportResource):
     def get(self, report_id):
+        ReportRepository.recover(report_id, current_user_id())
         return _result(store.report_progress(report_id, current_user_id()))
 
 
 class ReportDetailResource(UserReportResource):
     def get(self, report_id):
+        ReportRepository.recover(report_id, current_user_id())
         return _result(store.report_detail(report_id, current_user_id()))
 
     def patch(self, report_id):
@@ -122,7 +168,8 @@ class ReportDetailResource(UserReportResource):
         if not isinstance(note, str) or len(note) > 500:
             return fail("备注应为 500 字以内的文本")
         return _result(
-            store.confirm_report(report_id, note.strip(), current_user_id()), "报告已确认"
+            store.confirm_report(report_id, note.strip(), current_user_id()),
+            "报告已确认",
         )
 
     def delete(self, report_id):
@@ -149,11 +196,48 @@ class ReportIndicatorsResource(UserReportResource):
     def put(self, report_id):
         items = validate_items(_payload().get("items"))
         return _result(
-            store.update_report_indicators(report_id, items, current_user_id()), "指标已保存"
+            store.update_report_indicators(report_id, items, current_user_id()),
+            "指标已保存",
         )
 
 
 class ReportHistoryResource(UserReportResource):
     def get(self):
         page, page_size = pagination_args(default_page_size=10)
-        return success(store.report_history(page, page_size, current_user_id()))
+        from app.repositories import ReportRepository
+
+        day = request.args.get("date")
+        try:
+            day = date.fromisoformat(day) if day else None
+        except ValueError:
+            return fail("请核对日期")
+        return success(
+            ReportRepository.history(
+                page,
+                page_size,
+                current_user_id(),
+                day,
+                request.args.get("q", "").strip()[:100],
+            )
+        )
+
+
+class OriginalResource(UserReportResource):
+    def get(self, report_id):
+        from flask import send_file
+        from app.repositories import ReportRepository
+
+        row = ReportRepository.get(report_id, current_user_id())
+        path = managed_path(row.file_url) if row else None
+        if not path or not path.is_file():
+            return fail("报告原件不存在", 40401, 404)
+        result = send_file(
+            path,
+            as_attachment=True,
+            download_name="report" + path.suffix,
+            conditional=False,
+            etag=False,
+        )
+        result.headers["Cache-Control"] = "private, no-store"
+        result.headers["X-Content-Type-Options"] = "nosniff"
+        return result

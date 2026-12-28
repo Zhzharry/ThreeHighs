@@ -97,6 +97,24 @@ Page({
       if (token === this.request) this.setData({ status: "查询失败", statusError: true, consentUpdatedAt: "" })
     })
   },
+  closeAccount(){
+    wx.showModal({title:"永久删除个人和健康数据",editable:true,placeholderText:"输入“永久注销”确认，无法恢复",success:async r=>{
+      if(!r.confirm || r.content!=="永久注销") return
+      try {
+        const me=await api.getMineProfile()
+        const id=me.data.user.id
+        const token=wx.getStorageSync("access_token")
+        const ret=await api.request("/me/account",{method:"DELETE",data:{confirmation:r.content}})
+        if(ret.code!==0)throw Error(ret.message)
+        if(token!==wx.getStorageSync("access_token"))return
+        wx.removeStorageSync("fitness:v1:"+api.getRuntimeConfig().apiBaseUrl+":"+id)
+        wx.removeStorageSync("access_token")
+        api.requireConsent(false)
+        this.setData({status:"已注销",consentComplete:false})
+        wx.showModal({title:"账号已注销",content:ret.data.pending_files?"部分文件待清理，请联系管理员":"个人数据已删除，请关闭小程序。",showCancel:false,success:()=>wx.exitMiniProgram()})
+      }catch(e){wx.showToast({title:e.message||"注销未完成",icon:"none"})}
+    }})
+  },
   withdrawConsent() {
     if (!this.data.consentComplete || this.data.isWithdrawing || this.data.isExporting || this.data.isClearing) return
     wx.showModal({
