@@ -18,7 +18,7 @@ const empty = text => `<p class="empty">${esc(text)}</p>`
 let token = sessionStorage.getItem(key)
 let authorized = false
 let busy = false
-let chatSession = { cloud:false, personal:false, ids:[] }
+let chatSession = { personal:false, ids:[] }
 
 function notice(message = "", error = false) {
   const el = $("#notice")
@@ -37,7 +37,7 @@ function view(tab, title, body) {
 function login() {
   token = null
   authorized = false
-  chatSession = {cloud:false, personal:false, ids:[]}
+  chatSession = {personal:false, ids:[]}
   sessionStorage.removeItem(key)
   view("", "三高健康管理", `<section class="gate"><h2>登录 Web 预览</h2>
     <p>本地预览使用后端配置的模拟微信账号，可能与其他测试人员共用。请仅使用测试数据。</p>
@@ -64,7 +64,7 @@ async function api(path, method = "GET", data, signal) {
   if (response.status === 401 || Math.floor(result.code / 100) === 401 || result.code === 40302) login()
   if (result.code === 40303) {
     authorized = false
-    chatSession = {cloud:false, personal:false, ids:[]}
+    chatSession = {personal:false, ids:[]}
     view("", "请重新授权", btn("resume","查看当前协议") + btn("logout","退出登录"))
   }
   if (!response.ok || result.code !== 0) {
@@ -78,7 +78,7 @@ async function api(path, method = "GET", data, signal) {
 async function resume() {
   if (!token) return login()
   authorized = false
-  chatSession = {cloud:false, personal:false, ids:[]}
+  chatSession = {personal:false, ids:[]}
   view("", "检查授权", btn("resume","重新检查") + btn("logout","退出登录"))
   const consent = await api("/me/consents")
   if (consent?.required_complete === true) {
@@ -167,7 +167,7 @@ function forecastResults(result) {
       ${method ? `<div>预测方法　${esc(method)}</div>` : ""}
       <div>验证平均绝对误差　${error}</div></article>`
   }).join("")
-  return `<p>${esc(result.explanation)}</p>${table(result.predictions,"暂无预测结果")}
+  return `<p>${esc(result.explanation)}</p>${table(result.predictions?.slice(0, 1),"暂无预测结果")}
     ${cards ? `<div class="forecast-metrics">${cards}</div><small>误差来自历史验证，与预测值单位相同。预测仅供参考，不能替代测量。</small>` : ""}`
 }
 
@@ -182,8 +182,9 @@ async function trend(range = "7d") {
   view("trend","趋势与预测",`<p>血压单位为 mmHg，血糖单位为 mmol/L。破折号表示缺少数据。</p>
     <section><div class="row"><h2>实测记录</h2>${[7,30,90].map(n => btn("range",n+" 天",n+"d",range === n+"d" ? "active" : "")).join("")}</div>
       ${table(history?.points,"这段时间暂无测量数据")}</section>
-    <section id="forecast"><h2>未来 7 天预测</h2><div aria-live="polite">正在读取预测…</div></section>`)
-  const prediction = await api("/predictions/vitals?days=7")
+    <section id="forecast"><h2>明日预测</h2><div aria-live="polite">正在读取预测…</div></section>
+    <section><h2>预测方法对比</h2><form id="compareNext"><label>指标<select name="field"><option value="fasting_glucose">空腹血糖</option><option value="postprandial_glucose">餐后血糖</option><option value="systolic_pressure">收缩压</option><option value="diastolic_pressure">舒张压</option></select></label>${submit("比较模型")}</form><p id="compareNote" aria-live="polite"></p></section>`)
+  const prediction = await api("/predictions/vitals?days=1")
     .catch(error => {
       if ($("#forecast")) $("#forecast div").textContent = "预测读取失败，请重新选择时间范围。"
       throw error
@@ -304,7 +305,7 @@ async function recognize(id) {
 function retrievalInfo(retrieval) {
   if (!retrieval?.mode) return ""
   const labels = {local_ranked:"本地资料",local_tools:"本地计算",deepseek:"DeepSeek 智能对话",local_fallback:"已使用本地回答"}
-  return '<small data-mode="'+esc(retrieval.mode)+'">'+(labels[retrieval.mode] || "本地问答")+'</small>'
+  return '<small data-mode="'+esc(retrieval.mode)+'">'+(labels[retrieval.mode] || "本地问答")+(retrieval.semantic?" · 语义检索":"")+'</small>'
 }
 
 function renderChatMessage(m) {
@@ -322,24 +323,19 @@ async function ai(id = "",retrieval) {
   const {items,deepseek_configured} = await api(path + "?page=1&page_size=50")
   const messages = id ? await api(`${path}/${id}/messages`) : []
   if (!retrieval || String(id) !== String(chatSession.id)) chatSession.ids = []
-  if (!deepseek_configured) chatSession.cloud = false
   view("ai","AI 健康问答",`<div class="grid">
     <section><div class="row"><h2>最近会话</h2>${btn("ai","新对话")}</div>
       ${items.map(c => btn("chat",c.title,c.id,String(c.id) === String(id) ? "active history" : "history")).join("") || empty("暂无会话")}</section>
     <section><h2>${id ? "继续对话" : "新对话"}</h2><small>回复仅供参考，不能替代医生诊断。</small>
     <div id="messages">${messages.map(renderChatMessage).join("") || empty("今天想了解什么？可以查血压、看训练记录，也可以聊聊近况。")}</div>
     ${retrievalInfo(retrieval ?? messages.at(-1)?.retrieval)}
-    <form id="ask" data-id="${id}"><textarea aria-label="问题" name="content" rows="3" required maxlength="2000" placeholder="输入你的问题"></textarea>
-    ${deepseek_configured===true ? check("cloud","使用 DeepSeek 智能对话",chatSession.cloud) + "<small>开启后，每条问题都会发送给 DeepSeek，并附上本地搜索结果和最近 3 轮已授权问答。查不到资料也会提问，可随时关闭。请勿输入身份信息。</small>" : "<small>当前使用本地问答。</small>"}
+    <form id="ask" data-id="${id}" data-ready="${deepseek_configured === true}"><textarea aria-label="问题" name="content" rows="3" required maxlength="2000" placeholder="输入你的问题"></textarea>
+    <strong>DeepSeek 智能对话</strong>
+    <small>${deepseek_configured ? "发送即同意将问题、检索结果和最近最多 3 轮已授权问答发给 DeepSeek。请勿输入身份信息。" : "DeepSeek 暂不可用，请检查后端配置后刷新。"}</small>
     ${check("context","结合个人记录",chatSession.personal)}
-    <small>同时开启两项时，相关健康记录摘要也会发送给 DeepSeek。</small>
-    <div class="row">${submit("发送")}${id ? btn("deleteChat","删除会话",id,"danger") : ""}</div></form></section></div>`)
+    <small>开启后，相关健康记录摘要也会发送给 DeepSeek。</small>
+    <div class="row">${deepseek_configured ? submit("发送") : '<button type="button" disabled>暂不可用</button>'}${id ? btn("deleteChat","删除会话",id,"danger") : ""}</div></form></section></div>`)
   const fields = $("#ask").elements
-  if (fields?.cloud) fields.cloud.onchange = () => {
-    chatSession.ids = []
-    chatSession.cloud = fields.cloud.checked
-    if (chatSession.cloud) fields.context.checked = chatSession.personal = false
-  }
   if (fields?.context) fields.context.onchange = () => {
     chatSession.ids = []
     chatSession.personal = fields.context.checked
@@ -461,6 +457,24 @@ async function save(form) {
     }
     case "reviewMetrics": await api("/fitness/progress?date="+day,"PUT",data);return showReview(day,Number(form.dataset.days)||7)
     case "reviewPhoto": await api("/fitness/photo?date="+day,"POST",fd);return showReview(day,Number(form.dataset.days)||7)
+    case "compareNext":{
+      const result=await api("/predictions/compare?field="+encodeURIComponent(data.field))
+      if(!form.isConnected)return
+      const unit=data.field.endsWith("glucose")?"mmol/L":"mmHg"
+      $("#compareNote").textContent=result.status==="ok" ?
+        result.date+" 原趋势模型 "+result.baseline+"，XGBoost "+result.tree+" "+unit+
+        "。最近六次平均绝对误差分别为 "+result.baseline_mae+" 和 "+result.tree_mae+
+        "。优先参考"+result.preferred+"。"+(result.glucose?"血糖 RMSE "+result.glucose.rmse+"。":"")+
+        "树模型起点 "+result.base+"，各项贡献 "+result.effects.map(x=>x.name+(x.missing?"（未记录）":"")+" "+x.delta).join("，")+"。仅供参考，不能说明病因。" :
+        "已有 "+result.pairs+" 对。"+result.reason
+      return
+    }
+    case "planMeal":{
+      if(!foodEditor.allowDiscard())return
+      const draft=await api("/nutrition/optimize","POST",{foods:fd.getAll("ingredient"),calories:+data.calories,protein_g:+data.protein_g,salt:+data.salt})
+      if(form.isConnected)$("#meal").useDraft(draft)
+      return
+    }
     case "parseMeal":
     case "labelMeal":{
       if(!foodEditor.allowDiscard())return
@@ -470,19 +484,21 @@ async function save(form) {
     }
     case "searchReports":return reports(1,data.q,data.date)
     case "ask": {
+      if (form.dataset.ready === "false") throw new Error("DeepSeek 尚未配置，请联系管理员")
       const content = data.content.trim()
       if (!content) throw new Error("请输入问题")
       const path = "/ai/conversations"
       const related_date = today()
       if (!id) form.dataset.id = (await api(path,"POST",{title:content.slice(0,50),source:"manual",related_date})).conversation_id
-      const cloud = fd.has("cloud"), personal = fd.has("context")
-      const ids = cloud && chatSession.cloud && personal === chatSession.personal && String(chatSession.id) === String(form.dataset.id)
+      const personal = fd.has("context")
+      const ids = personal === chatSession.personal && String(chatSession.id) === String(form.dataset.id)
         ? chatSession.ids : []
       const reply = await api(`${path}/${form.dataset.id}/messages`,"POST",{
-        content,related_date,use_daily_context:personal,retrieval_mode:"relevant",...(cloud?{cloud_consent:true,context_ids:ids}:{})
+        content,related_date,use_daily_context:personal,retrieval_mode:"relevant",cloud_consent:true,context_ids:ids
       })
-      chatSession = {id:form.dataset.id, cloud, personal, ids:reply.retrieval?.mode === "deepseek"
-        ? ids.concat(reply.assistant_message.id).slice(-3) : []}
+      if (reply.provider_status !== "ok" || reply.retrieval?.mode !== "deepseek" || !reply.assistant_message?.content?.trim())
+        throw new Error("未收到 DeepSeek 回复，请重新发送。")
+      chatSession = {id:form.dataset.id, personal, ids:ids.concat(reply.assistant_message.id).slice(-3)}
       if(reply.draft && confirm("转到今日餐食编辑器核对？")){
         await daily()
         return $("#meal").useDraft(reply.draft)
@@ -637,6 +653,10 @@ document.addEventListener("input",event => {
   if (event.target.closest("#indicators")) markDirty()
 })
 document.addEventListener("change",({target}) => {
+  if (target.id === "repTarget") {
+    const day=$("#reviewDay")
+    return run(()=>showReview(day.value,Number(day.dataset.days),Number(target.value)))
+  }
   if (target.id === "reviewDay") {
     const selected=target.value
     target.value=target.defaultValue

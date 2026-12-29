@@ -1,10 +1,29 @@
-# 三高健康管理微信小程序 V2.0
+# 三高健康管理微信小程序 V2.1
 
-[测试报告](docs/V2.0测试报告.md) · [使用与算法说明](docs/V2.0使用与算法说明.md) · [设计说明](docs/软著/软件设计说明书V2.0.md) · [99 个接口](docs/接口路由清单.md) · [29 张表](docs/数据表清单.md) · [复测脚本](tools/run-v20.ps1)
+[算法集成测试报告](docs/V2.1算法集成测试报告.md) · [十个开源项目与许可证](docs/third-party/README.md) · [接口参数](docs/api.md) · [复测脚本](tools/run-v21.ps1)
 
-双击 **启动V2预览.cmd**，等待页面及 API 自检通过。微信开发者工具请导入本项目根目录。开发版默认连到本机 46813，使用独立 SQLite 测试库。云端默认关闭，联网测试参见使用说明。
+新增入口在每日记录的「饮食」「趋势」「报告」、运动的「力量估算与围度」和 AI 的「结合个人记录」。既有 SQLite 预览数据目录沿用 V2.0，无新增表。
 
-**DeepSeek 联调**　[检测DeepSeek.cmd](检测DeepSeek.cmd) 向官方对话接口发送最多两条合成米饭问题，可能产生 API 费用。请先配置后端环境变量 DEEPSEEK_API_KEY。如已启动本地预览，先按 Ctrl+C 退出原进程，再运行 [启动V2-DeepSeek.cmd](启动V2-DeepSeek.cmd)。开发版与网页都使用 46813。进入 AI 页，点击“开启智能对话”，输入“150克米饭热量”，再追问“米饭和杂粮饭有什么区别？”或换个话题。个人记录默认不随智能对话发送，如要查血压，请另行打开“结合个人记录”。本次使用期间可连续问答。开启后每条问题和本地搜索结果一并发给 DeepSeek，搜不到时也会发送问题。点击输入框上方的设置即可关闭。回复与历史不展示用量，后台联调可核对 provider_status 和 total_tokens。
+### 首次安装算法环境
+
+Windows 项目根目录下使用 Python 3.12。已有本次准备好的 .venv 和 backend/storage/models 时可直接启动预览。新机器先执行以下步骤，已有虚拟环境可跳过第一行。
+
+~~~powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r backend/requirements-test.txt -r backend/requirements-model-export.txt
+.\.venv\Scripts\python.exe tools/prepare_models.py
+.\.venv\Scripts\python.exe -X utf8 tools/local_algorithms.py --check
+~~~
+
+首次准备从固定修订下载模型并校验 SHA-256，后续可加 --offline 离线校验和重新导出。常规启动无需重复导出。Docker Compose 使用相同模型目录的只读挂载，先在宿主机准备模型，再执行 docker compose up -d --build。可设置 ENABLE_SEMANTIC=0 或 ENABLE_TABLE_OCR=0 单独禁用语义检索或表格复核。模型缺失时保留关键词查询与原 OCR。模型权重、密钥和用户数据不进 Git。
+
+### 预览与原有 V2.0 资料
+
+[测试报告](docs/V2.0测试报告.md) · [使用与算法说明](docs/V2.0使用与算法说明.md) · [设计说明](docs/软著/软件设计说明书V2.0.md) · [102 个接口组合](docs/接口路由清单.md) · [29 张表](docs/数据表清单.md) · [复测脚本](tools/run-v20.ps1)
+
+双击 **启动V2预览.cmd**，等待页面及 API 自检通过。微信开发者工具请导入本项目根目录。开发版默认连到本机 46813，使用独立 SQLite 测试库。普通预览与月报演示均从后端环境变量加载 DeepSeek 配置。缺少配置时只能查看已有对话，其他页面照常使用。
+
+**DeepSeek 联调**　[检测DeepSeek.cmd](检测DeepSeek.cmd) 向官方对话接口发送最多两条合成米饭问题，可能产生 API 费用。请先配置后端环境变量 DEEPSEEK_API_KEY。如已启动本地预览，先按 Ctrl+C 退出原进程，再运行 [启动V2-DeepSeek.cmd](启动V2-DeepSeek.cmd)。开发版与网页都使用 46813。进入 AI 页，输入“150克米饭热量”，再追问“米饭和杂粮饭有什么区别？”或换个话题。个人记录默认不随智能对话发送，如要查血压，请另行打开“结合个人记录”。本次使用期间可连续问答。每条问题都与本地检索结果一起发给 DeepSeek。无命中时发送空列表。失败时保留问题供重试，不会用本地结果代答。回复与历史不展示用量，后台联调可核对 provider_status 和 total_tokens。
 
 ## V1.3 算法资料与兼容流程
 
@@ -65,7 +84,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\启动开发环境.ps1
 |output/demo、output/pdf|合成演示文件、软著源程序和说明书草稿|
 |project_optimization|问题台账、独立审查、实验和验收日志|
 
-实际运行使用 MySQL、Redis、Flask、Gunicorn 和独立网页预览。V1.3 支持本地 RapidOCR、PDFium 扫描件识别、pypdf 文字层提取、滚动验证预测和本地相关性检索。未启用远程大模型、MongoDB 或 Chroma。发布前请完成真实身份、权限、域名、隐私及设备验收。没有使用医疗数据验证诊断或治疗效果。
+实际运行使用 MySQL、Redis、Flask、Gunicorn 和独立网页预览。V1.3 支持本地 RapidOCR、PDFium 扫描件识别、pypdf 文字层提取、滚动验证预测和本地相关性检索。当前 AI 对话依赖 DeepSeek。发布前请完成真实身份、权限、域名、隐私及设备验收。没有使用医疗数据验证诊断或治疗效果。
 
 ## 交付复查
 

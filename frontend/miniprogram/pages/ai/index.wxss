@@ -3,7 +3,7 @@
   background: #f4f8f7;
 }
 
-.toolbar, .brand, .mode-row, .option, .choices {
+.toolbar, .brand, .mode-row, .option {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -13,7 +13,7 @@
   color: white; background: #0f766e; padding: 10rpx;
   font-size: 24rpx; border-radius: 15rpx; margin-right: 12rpx;
 }
-.toolbar .link, .choices button {
+.toolbar .link {
   margin: 0; width: auto; color: #0b6e68;
   font-size: 25rpx; line-height: 60rpx; padding: 0 18rpx;
   background: transparent; border-radius: 40rpx;
@@ -33,10 +33,8 @@
 .settings { padding: 14rpx 20rpx 22rpx; background: #f4f8f7; margin-top: 12rpx; border-radius: 18rpx; }
 .option { font-size: 26rpx; min-height: 76rpx; }
 .explanation, .disclaimer { display: block; line-height: 1.6; color: #566863; font-size: 23rpx; }
-.choices { margin: 16rpx 0 6rpx; }
-.choices .stay { background: white; width: 38%; }
-.choices .agree { background: #0f766e; color: white; width: 59%; }
 .disclaimer,.today { margin-top: 22rpx; text-align: center; }
+.send-error { margin: 12rpx 0; color: #a13b21; font-size: 25rpx; line-height: 1.5; }
 .retry,.today,.evidence { color: #0f766e; font-size: 24rpx; }
 .evidence { padding-top: 14rpx; margin-top: 14rpx; border-top: 1rpx solid #e1ede9; }
 .detail { display: block; margin-top: 12rpx; color: #48615d; }

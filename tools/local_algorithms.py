@@ -16,7 +16,10 @@ sys.path.insert(0, str(root / "backend"))
 from app import create_app
 from app.config import Config
 
-data = root / "backend" / "storage" / "algorithm-preview-v20"
+month = "--month" in sys.argv
+data = root / "backend" / "storage" / ("month-preview" if month else "algorithm-preview-v20")
+if month and not (data / "ready.json").is_file():
+    raise SystemExit("请先运行 tools/seed_month.py 生成独立演示库。")
 if __name__ == "__main__" and "--check" in sys.argv:
     scratch = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
     data = Path(scratch.name)
@@ -26,7 +29,7 @@ data.mkdir(parents=True, exist_ok=True)
 class Local(Config):
     APP_ENV = "development"
     DEEPSEEK_API_KEY = (
-        os.getenv("DEEPSEEK_API_KEY", "").strip() if "--cloud" in sys.argv else ""
+        os.getenv("DEEPSEEK_API_KEY", "").strip() if "--check" not in sys.argv else ""
     )
     SQLALCHEMY_DATABASE_URI = "sqlite:///" + (data / "preview.sqlite").as_posix()
     UPLOAD_FOLDER = str(data / "uploads")
@@ -36,7 +39,7 @@ class Local(Config):
     ADMIN_PASSWORD_HASH = ""
     ADMIN_PASSWORD = secrets.token_hex(24)
     WECHAT_LOGIN_MODE = "mock"
-    WECHAT_MOCK_OPENID = "algorithm-preview"
+    WECHAT_MOCK_OPENID = "synthetic-month" if month else "algorithm-preview"
     SEED_DEMO = PERSIST_DEMO_STATE = False
     RATELIMIT_STORAGE_URI = "memory://"
     CORS_ORIGINS = ["http://127.0.0.1:46813"]
@@ -61,7 +64,7 @@ class PreviewServer(ThreadedWSGIServer):
 
 
 api = create_app(Local)
-mode = "deepseek" if Local.DEEPSEEK_API_KEY else "local"
+mode = "month" if month else ("deepseek" if Local.DEEPSEEK_API_KEY else "local")
 
 
 @api.after_request
@@ -127,10 +130,12 @@ if __name__ == "__main__":
                         or res.headers.get("X-Preview-Mode") != mode
                     ):
                         raise RuntimeError("后端暂未就绪")
+            if month:
+                print("当前为独立的三高模拟月报，数据均为虚构。", flush=True)
             print(
-                "已加载 DeepSeek 配置，可在 AI 页开启智能对话，个人记录需单独选择。"
-                if mode == "deepseek"
-                else "本地预览模式，DeepSeek 关闭。",
+                "AI 对话仅使用 DeepSeek，个人记录需单独选择。"
+                if Local.DEEPSEEK_API_KEY
+                else "未配置 DeepSeek，AI 暂不可发送，其他功能可用。",
                 flush=True,
             )
             print(

@@ -177,7 +177,7 @@ def _skew(blocks):
     return slope if abs(slope) < 0.32 else 0
 
 
-def _recognize(image):
+def _recognize(image, layout_notes=None):
     try:
         import numpy as np
 
@@ -191,6 +191,7 @@ def _recognize(image):
         raise ReportError("本地图片 OCR 运行失败，请手动录入") from None
     if not blocks:
         return "", 0
+    original = blocks
     slope = _skew(blocks)
     if slope:
         blocks = [
@@ -198,7 +199,22 @@ def _recognize(image):
             for box, text, score in blocks
         ]
     try:
-        return _ocr_lines(blocks)
+        text,score = _ocr_lines(blocks)
+        if layout_notes is not None:
+            from app.services.table_layout import layout
+            lines=layout(image,original)
+            if lines:
+                # Never overwrite a legible value or append duplicate readings.
+                known={v["indicator_code"] for v in _items(text)}
+                count=0
+                for line in lines:
+                    fields=_items(line)
+                    if len(fields)==1 and fields[0]["indicator_code"] not in known:
+                        text+="\n"+line
+                        known.add(fields[0]["indicator_code"])
+                        count+=1
+                layout_notes.append(f"PaddleOCR 表格复核 {len(lines)} 行，补充 {count} 项，请对照原件")
+        return text,score
     except ReportError:
         return "", 0
 
@@ -222,7 +238,10 @@ def _ocr(image, deadline):
             candidate = image.rotate(angle, expand=True) if angle else image
             label = f"旋转 {angle}°" if angle else "原方向"
         try:
-            text, score = _recognize(candidate)
+            layout_notes=[]
+            text, score = _recognize(candidate,layout_notes)
+            if layout_notes:
+                label += " · "+layout_notes[0]
         finally:
             if candidate is not image:
                 candidate.close()

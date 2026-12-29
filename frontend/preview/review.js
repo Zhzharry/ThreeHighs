@@ -1,6 +1,6 @@
-async function showReview(day,days=7) {
+async function showReview(day,days=7,target=Number(document.querySelector("#repTarget")?.value)||10) {
   const query="?date="+encodeURIComponent(day)+"&days="+days
-  const [{training:t,body:b},r]=await Promise.all(["/fitness/progress","/monitoring/review"].map(path=>api(path+query)))
+  const [{training:t,body:b},r]=await Promise.all(["/fitness/progress","/monitoring/review"].map(path=>api(path+query+(path==="/fitness/progress"?"&target_reps="+target:""))))
   const fields={chest:"胸围 cm",hip:"臀围 cm",thigh:"腿围 cm",arm:"臂围 cm",activity:"活动系数（含训练）",weekly:"周目标次数",protein:"蛋白质目标 g"}
   const values=b.details.find(x=>x.date===day)?.metrics||{}
   const p=r.pairs
@@ -8,6 +8,7 @@ async function showReview(day,days=7) {
   view("review","成长分析",`<section>
     <div class="row"><label>截至日期<input id="reviewDay" data-days="${days}" type="date" value="${esc(day)}" max="${today()}"></label>
       ${[7,30,90].map(n=>btn("reviewDays",n+" 天",n,n===days?"primary":"")).join("")}</div>
+    <label>每组目标次数<select id="repTarget">${Array.from({length:30},(_,i)=>`<option value="${i+1}" ${target===i+1?"selected":""}>${i+1} 次</option>`).join("")}</select></label>
     <p>${r.start} 至 ${r.end} · 已训练 ${t.count} 次 / ${t.minutes} 分钟 · 记餐 ${r.meal_days} 天 · 提醒 ${r.alert_days} 天</p>
     <small>有完整热量的 ${r.known_days} 天，已录餐食日均 ${r.avg_intake??"—"} kcal。可能未覆盖全天。</small></section>
     <div class="grid"><section><h2>分时段测量</h2>
@@ -19,7 +20,7 @@ async function showReview(day,days=7) {
       ${r.reports?esc((r.reports.prior||"暂无上次")+" → "+r.reports.date)+r.reports.items.map(x=>line(x.name,(x.previous??"—")+" → "+x.value+" "+x.unit+"　变化 "+(x.delta??"—"))).join(""):empty("暂无已确认报告")}
     </section><section><h2>同器械训练对比</h2>
       <p>${esc(t.groups.map(x=>x.name+" "+x.sets+" 组").join(" · "))}</p>
-      ${t.records.map(x=>line(x.name+" "+x.equipment,x.volume+" kg · 变化 "+(x.change??"—")+"% · 最佳容量 "+x.best+" kg")).join("")||empty("还没有训练记录")}
+      ${t.records.map(x=>line(x.name+" "+x.equipment,x.volume+" kg · 变化 "+(x.change??"—")+"% · 最佳容量 "+x.best+" kg"+(x.strength?" · 估计单次最大力量 "+(x.strength.epley??"—")+" "+x.strength.unit+" · 每组目标 "+x.strength.target+" 次，达标 "+x.strength.reached+"/"+x.strength.working_sets+" 组，最少余力 "+(x.strength.min_rir??"—")+" 次。"+x.strength.hint:""))).join("")||empty("还没有训练记录")}
       <h2>身体变化</h2>
       ${line("体重 / BMI",(b.weight??"—")+" kg / "+(b.bmi??"—"))}
       ${b.eta?line("按近期速度推算达标日期",b.eta+"（仅供参考）"):""}

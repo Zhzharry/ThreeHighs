@@ -115,13 +115,13 @@ test("AI 首屏、长对话展开、切页后收到回复不滚动当前页", co
   page.showEarlier()
   assert.match(render(page), /第13条.*第24条/)
   page.setPrivate({ detail: { value: false } })
-  page.setCloud({ detail: { value: true } })
+  assert.doesNotMatch(render(page), /仅本地|开启智能对话|本地问答/)
   assert.match(render(page), /DeepSeek 智能对话/)
   const send = page.sendQuestion("150克米饭热量")
-  assert.equal(page.data.cloud, true)
-  assert.match(render(page), /正在思考/)
+  assert.equal(page.data.cloudReady, true)
+  assert.match(render(page), /DeepSeek 正在回答/)
   page.onHide()
-  complete(ok({user_message:{id:25,role:"user",content:"150克米饭热量"},
+  complete(ok({provider_status:"ok",user_message:{id:25,role:"user",content:"150克米饭热量"},
     assistant_message:{id:26,role:"assistant",content:"DeepSeek 解读 · 本次 54 Tokens · 仅供核对\n米饭热量\n\n原始依据\n食物详情"},retrieval:{mode:"deepseek"}}))
   await send
   assert.deepEqual(scroll, ["#chat-panel", "#msg-pending"])
@@ -153,7 +153,6 @@ test("首次快捷提问先填入草稿，授权撤回后丢弃迟到的回复",
   assert.equal(page.data.chatRecords[0].desc,"旧回复")
   page.chooseQuestion({currentTarget:{dataset:{question:"今天血压是多少"}}})
   assert.equal(page.data.draftText,"今天血压是多少")
-  page.enableCloud()
   assert.equal(page.data.privateContext,false)
   page.setPrivate({detail:{value:true}})
   page.setData({currentConversationId:1})
@@ -161,7 +160,7 @@ test("首次快捷提问先填入草稿，授权撤回后丢弃迟到的回复",
   revoke()
   done(ok({user_message:{id:2,role:"user",content:"测试问题"},assistant_message:{id:3,role:"assistant",content:"已撤回的内容"},retrieval:{mode:"deepseek"}}))
   await pending
-  assert.equal(page.data.cloud,false)
+  assert.equal(page.data.cloudReady,false)
   assert.deepEqual(page.data.messages,[])
   assert.deepEqual(page.data.chatRecords,[])
   assert.doesNotMatch(render(page), /已撤回的内容|旧回复|Tokens/)
@@ -176,11 +175,10 @@ test("查血压时可检查授权，调整设置保留原问题，已有草稿�
     sendAiMessage:async (id,payload) => ok({
       user_message:{id:2,role:"user",content:payload.content},
       assistant_message:{id:3,role:"assistant",content:"请开启“结合个人记录”。"},
-      retrieval:{mode:"local_ranked",items:[]}
+      provider_status:"ok", retrieval:{mode:"deepseek",items:[]}
     })
   })
   await page.loadConversations()
-  page.enableCloud()
   page.setData({currentConversationId:1})
   page.chooseQuestion({currentTarget:{dataset:{question:"今天血压是多少"}}})
   assert.equal(page.data.draftText,"今天血压是多少")

@@ -80,8 +80,8 @@ Page({
   data: {
     currentConversationId: null, isSending: false, isOpening: false,
     currentQuestion: "", draftText: "", messages: [], chatRecords: [],
-    cloudReady:false, cloud:false, privateContext:true, messageStart:0,
-    showHistory:false, showContext:false, settingsOpen:true, cloudChoice:false,
+    cloudReady:false, sendError:"", privateContext:false, messageStart:0,
+    showHistory:false, showContext:false, settingsOpen:true,
     quickQuestions: ["今天血压是多少", "报告有哪些异常", "最近的训练容量", "150克米饭热量"],
     riskSummary: [], contextHint: "", historyHint: ""
   },
@@ -89,7 +89,7 @@ Page({
     this.stopConsent = api.onConsentLost?.(() => {
       this.cancelRequests()
       this.setData({
-        cloud:false, cloudChoice:false, cloudReady:false, privateContext:false, settingsOpen:true,
+        sendError:"", cloudReady:false, privateContext:false, settingsOpen:true,
         currentConversationId:null, currentQuestion:"", messages:[], messageStart:0, draftText:"",
         riskSummary:[], mealDraft:null, chatRecords:[], showContext:false, showHistory:false,
         isSending:false, isOpening:false
@@ -153,18 +153,6 @@ Page({
   toggleSettings() {
     this.setData({ settingsOpen: !this.data.settingsOpen })
   },
-  localOnly() {
-    this.setCloud({detail:{value:false}})
-  },
-  enableCloud() {
-    this.setCloud({detail:{value:true}})
-  },
-  setCloud(e) {
-    const cloud = e.detail.value === true
-    if (this.data.isSending || this.data.isOpening || (cloud && !this.data.cloudReady)) return
-    this.cloudIds = []
-    this.setData({cloud, cloudChoice:true, settingsOpen:cloud, privateContext:cloud ? false : this.data.privateContext})
-  },
   setPrivate(e) {
     if (this.data.isSending || this.data.isOpening) return
     this.cloudIds = []
@@ -202,7 +190,6 @@ Page({
       if (!deepseek_configured) this.cloudIds = []
       this.setData({
         cloudReady:deepseek_configured===true,
-        ...(deepseek_configured===true?{}:{cloud:false}),
         historyPage:page,moreHistory:total>page*page_size,
         chatRecords:(page===1?[]:this.data.chatRecords).concat(items.map(item => ({
           id: item.id, title: item.title, time: (item.updated_at || "").slice(5, 10) + " " + messageTime(item.updated_at),
@@ -226,7 +213,7 @@ Page({
       if (request !== this.openRequest) return
       const messages = rows.filter(row => ["user", "assistant"].includes(row.role)).map(row => mapMessage(row))
       this.cloudIds = []
-      this.setData({ showHistory:false, mealDraft:null, currentConversationId: id, messages, currentQuestion: "",
+      this.setData({ showHistory:false, sendError:"", mealDraft:null, currentConversationId: id, messages, currentQuestion: "",
         messageStart: Math.max(0, messages.length - 2) }, () => {
         if (fromHistory && this.visible && request === this.openRequest) {
           wx.pageScrollTo({ selector: "#chat-panel", duration: 0 })
@@ -251,12 +238,12 @@ Page({
     this.openRequest = null
     // 第一条消息发送时再创建，避免反复点击留下空会话。
     this.cloudIds = []
-    this.setData({ mealDraft:null,showHistory:false,currentConversationId: null, currentQuestion: "", messages: [], messageStart: 0, isOpening: false })
+    this.setData({ mealDraft:null,sendError:"",showHistory:false,currentConversationId: null, currentQuestion: "", messages: [], messageStart: 0, isOpening: false })
   },
   chooseQuestion(event) {
     const question = event.currentTarget.dataset.question
     const needsRecord = !this.data.privateContext && /血压|报告|训练/.test(question)
-    if (((!this.data.cloudChoice && this.data.cloudReady) || needsRecord) && !this.data.draftText.trim()) {
+    if ((needsRecord || !this.data.cloudReady) && !this.data.draftText.trim()) {
       this.setData({draftText:question,settingsOpen:true}, () => {
         if (this.visible) wx.pageScrollTo({selector:"#chat-mode",duration:150})
       })
@@ -266,7 +253,7 @@ Page({
     return this.sendQuestion(question, "quick_question")
   },
   editDraftText(event) {
-    if (!this.data.isSending) this.setData({ draftText: event.detail.value })
+    if (!this.data.isSending) this.setData({ draftText: event.detail.value, sendError:"" })
   },
   sendCurrentQuestion() {
     return this.sendQuestion(this.data.draftText)
@@ -274,18 +261,21 @@ Page({
   async sendQuestion(question, source = "manual") {
     const content = String(question || "").trim()
     if (this.data.isSending || this.data.isOpening || !content) return
+    if (!this.data.cloudReady) {
+      this.setData({draftText:content})
+      return this.loadConversations()
+    }
     const ticket = this.sendRequest = {}
     const previous = this.data.messages
-    const cloud=this.data.cloudReady && this.data.cloud===true
     const personal = this.data.privateContext === true
-    const ids = cloud ? (this.cloudIds || []).slice(-3) : []
+    const ids = (this.cloudIds || []).slice(-3)
     const date = todayText()
     const start = this.data.messageStart
-    this.setData({ isSending: true, mealDraft: null, settingsOpen:false, draftText: "", currentQuestion: content,
+    this.setData({ isSending: true, sendError:"", mealDraft: null, settingsOpen:false, draftText: "", currentQuestion: content,
       messageStart: Math.max(start, previous.length - 8),
       messages: previous.concat([
         { id: "pending", role: "user", time: "刚刚", text: content },
-        { id: "wait", role: "assistant", time: "刚刚", text: cloud ? "正在思考…" : "正在查找资料…" }
+        { id: "wait", role: "assistant", time: "刚刚", text: "DeepSeek 正在回答…" }
       ]) }, () => this.scrollToMessage("pending"))
     try {
       let id = this.data.currentConversationId
@@ -298,19 +288,27 @@ Page({
         if (!id) throw new Error()
         this.setData({ currentConversationId: id })
       }
-      const reply = result(await api.sendAiMessage(id, {
+      const response = await api.sendAiMessage(id, {
         content, use_daily_context:personal, related_date:date, retrieval_mode:"relevant",
-        ...(cloud ? {cloud_consent:true, context_ids:ids} : {})
-      }))
+        cloud_consent:true, context_ids:ids
+      })
       if (this.sendRequest !== ticket) return
+      if ([50201,50301].includes(response?.code)) {
+        this.setData({sendError:response.message})
+        throw new Error()
+      }
+      const reply = result(response)
+      if (reply.provider_status !== "ok" || reply.retrieval?.mode !== "deepseek" ||
+          !reply.assistant_message?.content?.trim()) throw new Error()
       const assistant = mapMessage(reply.assistant_message, reply.retrieval?.items, reply.retrieval?.mode || reply.mode)
-      this.cloudIds = cloud && reply.retrieval?.mode === "deepseek" ? ids.concat(assistant.id).slice(-3) : []
+      if(reply.retrieval?.semantic) assistant.modeLabel += " · 语义检索"
+      this.cloudIds = ids.concat(assistant.id).slice(-3)
       this.setData({mealDraft:reply.draft||null, messages: previous.concat([mapMessage(reply.user_message), assistant]) },
         () => this.scrollToMessage(assistant.id))
       this.loadConversations()
     } catch (_) {
       if (this.sendRequest !== ticket) return
-      this.setData({ messages: previous, draftText: content, currentQuestion: "", messageStart: start })
+      this.setData({ sendError:this.data.sendError || "未收到 DeepSeek 回复，请重新发送。", messages: previous, draftText: content, currentQuestion: "", messageStart: start })
       wx.showToast({ title: "未收到回复，问题已保留", icon: "none" })
     } finally {
       if (this.sendRequest === ticket) this.setData({ isSending: false })

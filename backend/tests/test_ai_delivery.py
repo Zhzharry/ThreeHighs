@@ -102,7 +102,10 @@ def test_failures_in_local_reads_do_not_block_delivery(client, transport, url, m
 
 
 def test_no_external_request_without_authorization(client, transport, url):
-    assert client.post(url, json={"content":"你好", "retrieval_mode":"relevant"}).status_code == 200
+    assert client.post(url, json={"content":"你好", "retrieval_mode":"relevant"}).status_code == 400
+    for mode in ("legacy", "relevant"):
+        assert client.post(url, json=dict(content="你好", cloud_consent=False, retrieval_mode=mode)).status_code == 400
+    assert client.get(url).json["data"] == []
     assert client.post(url, json={"content":"你好", "cloud_consent":"true"}).status_code == 400
     assert client.post(url, json={"content":"你好", "cloud_consent":True},
                        headers={"Authorization":auth(2)}).status_code == 404
@@ -115,5 +118,5 @@ def test_model_cannot_invent_missing_measurement(client, transport, url):
                                       use_daily_context=True)).json["data"]
     assert len(transport.sent) == 1
     assert data["provider_status"] == "unverified_number"
-    assert data["retrieval"]["mode"] == "local_fallback"
-    assert "129" not in data["assistant_message"]["content"]
+    assert "assistant_message" not in data
+    assert client.get(url).json["data"] == []

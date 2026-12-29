@@ -259,6 +259,23 @@
         <text class="section-note" wx:if="{{currentRecordId}}">已记 {{records.meals.length}} 餐</text>
       </view>
       <view class="card" wx:if="{{currentRecordId && !showMealForm}}">
+        <view class="meal-name" bindtap="openPlanner">{{planOpen?'收起配餐':'按营养目标配一餐 ›'}}</view>
+        <view wx:if="{{planOpen}}" class="section meal-planner">
+          <text class="food-note">选择至少两种食材，每种 20 至 300 克。热量允许偏差 5%，不含另加的油盐。</text>
+          <view wx:for="{{planOptions}}" wx:key="id" class="food-option row" data-i="{{index}}" bindtap="toggleIngredient">
+            <text>{{item.name}}</text><text class="meal-name">{{item.selected?'已选':'＋'}}</text>
+          </view>
+          <view class="row">热量目标（kcal）<input type="digit" disabled="{{planBusy}}" data-key="calories" value="{{planForm.calories}}" placeholder="本餐热量" bindinput="targetInput"/></view>
+          <view class="row">蛋白质至少（g）<input type="digit" disabled="{{planBusy}}" data-key="protein_g" value="{{planForm.protein_g}}" placeholder="最低克数" bindinput="targetInput"/></view>
+          <view class="row">食盐最多（g）<input type="digit" disabled="{{planBusy}}" data-key="salt" value="{{planForm.salt}}" placeholder="最高克数" bindinput="targetInput"/></view>
+          <button class="button button-secondary" disabled="{{planBusy}}" loading="{{planBusy}}" bindtap="solveMeal">计算食材份量</button>
+          <text wx:if="{{planError}}" class="food-note">{{planError}}</text>
+          <view wx:if="{{planDraft}}" class="food-result">
+            <view wx:for="{{planDraft.foods}}" wx:key="food_id">{{item.name}}　{{item.amount}}</view>
+            <view>{{planDraft.summary.calories}} kcal　蛋白质 {{planDraft.summary.protein_g}} g　食盐 {{planDraft.summary.salt}} g</view>
+            <button class="button" bindtap="acceptPlan">填入草稿，核对餐次后保存</button>
+          </view>
+        </view>
         <input placeholder="早餐两个鸡蛋、150克米饭" value="{{mealText}}" bindinput="mealTextInput" bindconfirm="parseMeal" maxlength="500"/>
         <input type="digit" placeholder="拍营养表前填食用克数或毫升数，默认 100" value="{{serving}}" bindinput="servingInput"/>
         <view class="row section"><text class="meal-name" bindtap="parseMeal">解析这餐</text><text class="meal-name" bindtap="scanLabel">拍营养表</text><text class="meal-name" bindtap="loadRecipes">收藏与最近</text></view>
@@ -309,7 +326,7 @@
               <text class="result-title">{{food.result.title}}</text>
               <text wx:if="{{food.result.detail}}">{{food.result.detail}}</text>
               <text wx:if="{{food.result.message}}">{{food.result.message}}</text>
-              <text wx:if="{{food.result.uncertain}}">{{food.result.options.length ? '点选下方食物后重新估算。' : '请尝试更具体的名称。'}}未选时只记录名称、份量和手填值。</text>
+              <text wx:if="{{food.result.uncertain}}">{{food.result.options.length ? '按相似度列出候选，请核对做法后点选。' : '请尝试更具体的名称。'}}未选时只记录名称、份量和手填值。</text>
             </view>
             <view class="food-option row" wx:for="{{food.result.options}}" wx:for-item="option" wx:key="id"
               data-uid="{{food.uid}}" data-id="{{option.id}}" bindtap="selectFood">
@@ -406,6 +423,19 @@
       </view>
     </view>
 
+    <view class="section" wx:if="{{records.predictionList.length}}">
+      <view class="section-head">
+        <text class="section-title">明日预测</text>
+        <text class="section-note">仅供参考</text>
+      </view>
+      <view class="list">
+        <view class="list-row" wx:for="{{records.predictionList}}" wx:key="date">
+          <view class="meal-name">{{item.date}}</view>
+          <text class="meal-text">血压 {{item.bp}} mmHg · 空腹 {{item.glucose}} · 餐后 {{item.post}} mmol/L</text>
+        </view>
+      </view>
+    </view>
+
     <view class="section">
       <view class="card predict-card">
         <text class="section-title">估算依据</text>
@@ -416,20 +446,29 @@
       </view>
     </view>
 
-    <view class="section">
+    <view class="section card">
       <view class="section-head">
-        <text class="section-title">未来 3 天预测</text>
-        <text class="section-note">仅供参考</text>
+        <text class="section-title">预测方法对比</text>
+        <picker range="{{compareLabels}}" value="{{compareIndex}}" bindchange="changeCompare">
+          <text class="meal-name">{{compareLabels[compareIndex]}} ›</text>
+        </picker>
       </view>
-      <view class="list">
-        <view class="list-row" wx:for="{{records.predictionList}}" wx:key="date">
-          <view class="row">
-            <text class="meal-name">{{item.date}}</text>
-
-          </view>
-          <text class="meal-text">血压 {{item.bp}} mmHg · 空腹 {{item.glucose}} · 餐后 {{item.post}} mmol/L</text>
+      <text class="food-note">按今天往前 90 天的记录比较两种模型，结果不能代替实测。</text>
+      <button class="button button-secondary" bindtap="compareNext" loading="{{comparing}}" disabled="{{comparing}}">{{comparing?'正在回测':'比较预测方法'}}</button>
+      <view wx:if="{{compareError}}">{{compareError}}</view>
+      <view wx:if="{{compareData.status==='insufficient'}}">已有 {{compareData.pairs}} 对。{{compareData.reason}}</view>
+      <block wx:if="{{compareData.status==='ok'}}">
+        <view class="meal-name">{{compareData.date}}　{{compareUnit}}</view>
+        <view>原趋势模型 {{compareData.baseline}}　XGBoost {{compareData.tree}}</view>
+        <view class="food-note">最近 {{compareData.validation_count}} 次回测平均绝对误差分别为 {{compareData.baseline_mae}} 和 {{compareData.tree_mae}}。本次优先参考{{compareData.preferred}}。</view>
+        <view wx:if="{{compareData.glucose}}">血糖树模型均方根误差 {{compareData.glucose.rmse}} mmol/L</view>
+        <view class="meal-name">树模型如何估算</view>
+        <view>起点 {{compareData.base}} {{compareUnit}}</view>
+        <view class="row" wx:for="{{compareData.effects}}" wx:key="name">
+          <text>{{item.name}}{{item.missing?'（未记录）':''}}</text><text>{{item.delta>0?'+':''}}{{item.delta}}</text>
         </view>
-      </view>
+        <text class="food-note">正负值表示对估算结果的影响，不能说明病因。</text>
+      </block>
     </view>
   </block>
 

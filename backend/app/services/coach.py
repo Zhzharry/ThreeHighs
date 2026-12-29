@@ -195,7 +195,7 @@ def _cloud_context(result, personal, lookup):
         "允许使用个人记录": personal,
         "检索状态": result.get("search_status", "有结果" if items else "无结果"),
     }
-    if not items and (_missing_record(lookup, personal) or re.search("我.*(?:高压|低压|心率|血脂|体脂|腰围|身高|体重|血糖|血压)", lookup)):
+    if not items and (_record_lookup(lookup) or re.search("我.*(?:高压|低压|心率|血脂|体脂|腰围|身高|体重|血糖|血压)", lookup)):
         context["查询类型"] = "个人记录"
     if result.get("draft"):
         context["餐食草稿待确认"] = True
@@ -323,40 +323,16 @@ def _follow_up(q, history):
     return q
 
 
-def _missing_record(q, personal):
-    metric = re.search("血压|血糖|体重|训练|报告|饮食", q)
-    if metric and re.search(r"今天|今日|昨天|昨日|最近|我的|记录|报告有哪些|哪天|上次|\d{4}-", q):
-        if not personal:
-            return ("当前没有读取个人记录。", "开启“结合个人记录”后再问一次，就能帮你查询。")
-        name = metric[0]
-        when = re.search(r"\d{4}-\d{2}-\d{2}|今天|今日|昨天|昨日|最近", q)
-        date = when[0] if when else ""
-        where = {"报告": "每日记录里的报告页上传并确认报告", "训练": "运动页添加训练",
-                 "体重": "运动页的体重与能量里补录"}.get(name, "每日记录里选择对应日期并补录")
-        return (f"{date}还没查到{name}记录。", f"可以去{where}，保存后再来问我。")
-    return None
-
-
-def _empty_reply(q):
-    if re.search("生病|得病|害怕|担心|焦虑|难受|不舒服", q):
-        return "听起来你有点担心。我没法预测你会不会生病。是最近身体不舒服，还是看到某项指标有变化？如果有不适，请及时就医。"
-    if re.search("你好|您好|在吗|嗨", q):
-        return "你好！我可以帮你查血压、看训练记录，或者估算食物热量。今天想先看哪一项？"
-    return "暂时没找到相关资料。试试问“最近的训练容量”或“米饭热量”，也可以换个说法。"
-
-
-def _local_reply(result, lookup, personal):
-    if result.get("empty_search"):
-        missing = _missing_record(lookup, personal)
-        return "".join(missing) if missing else _empty_reply(lookup)
-    return result["content"]
+def _record_lookup(q):
+    return bool(
+        re.search("血压|血糖|体重|训练|报告|饮食", q)
+        and re.search(r"今天|今日|昨天|昨日|最近|我的|记录|报告有哪些|哪天|上次|\d{4}-", q)
+    )
 
 
 def coach(uid, q, personal, related, external, history=()):
-    if not external:
-        result = query(uid, q, personal, related)
-        result["content"] = _local_reply(result, q, personal)
-        return result
+    if external is not True:
+        return {"mode": "error", "provider_status": "consent_required"}
 
     lookup = _follow_up(q, history) if history else q
     try:
@@ -373,7 +349,7 @@ def coach(uid, q, personal, related, external, history=()):
     result["provider_status"] = state
     if tokens is not None:
         result["total_tokens"] = tokens
-    if text:
+    if text and text.strip() and state == "ok":
         scope = "结合记录" if personal else "仅公开资料"
         evidence = "\n\n".join(hit["内容"] for hit in context["本地搜索结果"])
         # Keep the existing on-disk format for context scope and old conversations.
@@ -381,7 +357,5 @@ def coach(uid, q, personal, related, external, history=()):
         if evidence:
             result["content"] += "\n\n原始依据\n" + evidence
     else:
-        hint = ("智能回复无法核实，以下为本地结果。" if state in ("review", "unverified_number", "incomplete")
-                else "智能对话暂时不可用，已切换为本地回答。")
-        result.update(mode="local_fallback", content=hint + "\n" + _local_reply(result, lookup, personal))
+        return {"mode": "error", "provider_status": state if state != "ok" else "invalid_response"}
     return result

@@ -215,7 +215,7 @@ function textList(values) {
 
 function mapPredictions(predictions) {
   const value = v => v == null || v === "" ? "—" : String(v)
-  return (Array.isArray(predictions) ? predictions : []).filter(p => p?.date).map(item => ({
+  return (Array.isArray(predictions) ? predictions : []).filter(p => p?.date).slice(0, 1).map(item => ({
     date: item.date,
     bp: `${value(item.systolic_pressure)}/${value(item.diastolic_pressure)}`,
     glucose: value(item.fasting_glucose), post: value(item.postprandial_glucose)
@@ -311,7 +311,10 @@ const emptyVitals = () => ({ systolic_pressure: "", diastolic_pressure: "", fast
 
 function initialDailyData() {
   return {
-    consentState: "checking",
+    planForm:{calories:"",protein_g:"",salt:""},planOptions:[],planBusy:false,planOpen:false,planDraft:null,planError:"",
+    compareLabels:["空腹血糖","餐后血糖","收缩压","舒张压"], compareIndex:0,
+      compareData:null, comparing:false, compareError:"",
+      consentState: "checking",
     currentRecordId: null,
     canCreateRecord: false,
     isCreatingRecord: false,
@@ -396,7 +399,7 @@ Page({
     clearTimeout(this.midnightTimer)
     clearTimeout(this.ocrTimer)
     this.disposeChart()
-    for (const seq of ["recordSequence", "mealSeq", "calendarSeq", "forecastSeq", "trendRequestSequence", "reportSeq"]) {
+    for (const seq of ["recordSequence", "mealSeq", "calendarSeq", "planSeq", "compareSeq", "forecastSeq", "trendRequestSequence", "reportSeq"]) {
       this[seq] = (this[seq] || 0) + 1
     }
     this.originalIndicators = null
@@ -746,9 +749,27 @@ Page({
     if (range === this.data.trendRange) return
     this.loadTrendData(range)
   },
+  changeCompare(e) {
+    this.compareSeq=(this.compareSeq||0)+1
+    this.setData({compareIndex:Number(e.detail.value), compareData:null, compareError:"", comparing:false})
+  },
+  async compareNext() {
+    if(this.data.comparing)return
+    const seq=this.compareSeq=(this.compareSeq||0)+1
+    const field=["fasting_glucose","postprandial_glucose","systolic_pressure","diastolic_pressure"][this.data.compareIndex]
+    this.setData({comparing:true,compareData:null,compareError:"",compareUnit:field.endsWith("glucose")?"mmol/L":"mmHg"})
+    try {
+      const r=await api.request("/predictions/compare?field="+field,{timeout:45000})
+      if(r.code!==0)throw Error(r.message)
+      if(this.compareSeq===seq)this.setData({compareData:r.data})
+    }catch(e){if(this.compareSeq===seq)this.setData({compareError:e.message||"暂时无法比较，请重试"})}
+    finally{if(this.compareSeq===seq)this.setData({comparing:false})}
+  },
   loadPredictionData() {
+    this.compareSeq=(this.compareSeq||0)+1
+    this.setData({compareData:null,compareError:"",comparing:false})
     const seq = this.forecastSeq = (this.forecastSeq || 0) + 1
-    return api.getVitalsPrediction(3).then(response => {
+    return api.getVitalsPrediction(1).then(response => {
       if (seq !== this.forecastSeq) return
       if (response.code !== 0) throw new Error(response.message)
       const data = response.data
@@ -951,7 +972,8 @@ Page({
     }
     const meta = getCalendarMeta(date)
     this.cancelMealEdit()
-    this.setData({ selectedDate: date, mealText:"", serving:"", recipes:[], showRecipes:false, showCalendarModal: false, calendarTitle: meta.title,
+    this.planSeq=(this.planSeq||0)+1
+    this.setData({planOpen:false,planBusy:false,planDraft:null,selectedDate: date, mealText:"", serving:"", recipes:[], showRecipes:false, showCalendarModal: false, calendarTitle: meta.title,
       calendarLunar: meta.lunar, completionRate: 0, currentRecordId: null,
       vitalForm: emptyVitals(), "records.meals": [], "records.nutrition": [], "records.macros": [], "records.nutritionInsights": [], monthSummary: [] })
     this.loadDailyRecord(date)
@@ -1074,6 +1096,48 @@ Page({
       this.setData({activePanel:"diet"})
       this.useDraft(draft)
     }
+  },
+  async openPlanner(){
+    const open=!this.data.planOpen
+    this.setData({planOpen:open,planError:"",planDraft:null})
+    if(!open||this.data.planOptions.length)return
+    const seq=this.planSeq=(this.planSeq||0)+1
+    this.setData({planBusy:true})
+    try{
+      const r=await api.request("/nutrition/optimize")
+      if(r.code!==0)throw Error(r.message)
+      if(seq===this.planSeq)this.setData({planOptions:r.data.map(f=>({...f,selected:false}))})
+    }catch(e){if(seq===this.planSeq)this.setData({planError:e.message||"无法读取食材，请关闭后重试"})}
+    finally{if(seq===this.planSeq)this.setData({planBusy:false})}
+  },
+  toggleIngredient(e){
+    if(this.data.planBusy)return
+    const i=Number(e.currentTarget.dataset.i)
+    this.setData({["planOptions["+i+"].selected"]:!this.data.planOptions[i].selected,planDraft:null,planError:""})
+  },
+  targetInput(e){
+    this.setData({["planForm."+e.currentTarget.dataset.key]:e.detail.value,planDraft:null,planError:""})
+  },
+  async solveMeal(){
+    if(this.data.planBusy)return
+    const form=this.data.planForm
+    const foods=this.data.planOptions.filter(f=>f.selected).map(f=>f.id)
+    if(foods.length<2||Object.values(form).some(x=>!String(x).trim()||!Number.isFinite(Number(x)))){
+      this.setData({planError:"请选择至少两种食物并填好三个目标。"});return
+    }
+    const seq=this.planSeq=(this.planSeq||0)+1
+    this.setData({planBusy:true,planError:"",planDraft:null})
+    try{
+      const r=await api.request("/nutrition/optimize",{method:"POST",data:{foods,calories:Number(form.calories),protein_g:Number(form.protein_g),salt:Number(form.salt)}})
+      if(r.code!==0)throw Error(r.message)
+      if(seq===this.planSeq)this.setData({planDraft:r.data})
+    }catch(e){if(seq===this.planSeq)this.setData({planError:e.message||"无法配餐，请重试"})}
+    finally{if(seq===this.planSeq)this.setData({planBusy:false})}
+  },
+  acceptPlan(){
+    if(!this.data.planDraft||this.data.showMealForm)return
+    this.useDraft(this.data.planDraft)
+    this.setData({planOpen:false,planDraft:null})
   },
   mealTextInput(e){this.setData({mealText:e.detail.value})},
   useDraft(draft){
@@ -1523,6 +1587,8 @@ Page({
     }
   },
   onUnload() {
+    this.planSeq=(this.planSeq||0)+1
+    this.compareSeq=(this.compareSeq||0)+1
     clearInterval(this.reminderTimer)
     this.disposed = true
     this.consentCheck = null

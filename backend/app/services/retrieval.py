@@ -469,6 +469,13 @@ def ranked_answer(user_id, content, use_daily_context=True, related_date=None):
         and not re.search(r"[0-9一二两三四五六七八九十百半]\s*(?:千克|公斤|克|kg|g|碗|个|份|杯|毫升|ml|片|根)", query, re.I)
         else list(_public(food_query, topics))
     )
+    from app.services.semantic import intent, rerank
+    # Retrieve only from the same authorized/date-filtered SQL queries.
+    match = intent(query) if use_daily_context and not public else None
+    inferred = bool(match and not topics and match[2] >= 0.75)
+    if inferred:
+        topics.add(match[1])
+        query += " " + match[1]
     personal = []
     if use_daily_context:
         if "报告" in topics or "异常" in topics and not topics & CLINICAL:
@@ -487,7 +494,9 @@ def ranked_answer(user_id, content, use_daily_context=True, related_date=None):
             personal.extend(_meals(user_id, day, topics))
         elif not public:
             personal.extend(_workouts(user_id, day))
-    chosen = _rank(query, personal + public)[:3]
+    ranked = _rank(query, personal + public)
+    hybrid = bool(match and ranked and (inferred or len(ranked) > 1))
+    chosen = (rerank(match[0], ranked) if hybrid else ranked)[:3]
     if not chosen:
         msg = (
             "没有找到匹配的已保存记录，请核对日期或补充记录。"
@@ -495,7 +504,7 @@ def ranked_answer(user_id, content, use_daily_context=True, related_date=None):
             else "个人记录检索已关闭，未找到匹配的公开资料。"
         )
         return dict(_reply([], msg), empty_search=True)
-    return _reply(chosen, "以下来自已保存的记录或食物成分表，仅供核对。")
+    return dict(_reply(chosen, "以下来自已保存的记录或食物成分表，仅供核对。"), semantic=hybrid)
 
 
 def _reply(chosen, intro):

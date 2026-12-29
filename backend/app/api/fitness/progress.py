@@ -18,6 +18,7 @@ from app.models import BodyDetail, HealthProfile, Workout
 from app.services.report_files import FORMATS, _image, read_bytes
 
 from .resources import Personal, day, goal_status, measurements, number, owned, today
+from app.services.strength import strength
 from .training import _serialize, _totals
 
 GROUPS = json.loads(
@@ -38,7 +39,8 @@ def target_day():
     return day(request.args.get("date", today().isoformat()))
 
 
-def training(uid, end, days):
+def training(uid, end, days, rep_target=10):
+    latest = {}
     groups = Counter()
     records = defaultdict(list)
     last = None
@@ -60,6 +62,7 @@ def training(uid, end, days):
             if row.record_date >= start:
                 groups[GROUPS.get(ex["name"], "自定义")] += len(ex["sets"])
         for key, items in session.items():
+            latest[key] = items
             volume, sets = _totals(items)
             peak = max(s["weight_kg"] for ex in items for s in ex["sets"])
             records[key].append((row.record_date, float(volume), sets, peak))
@@ -71,6 +74,7 @@ def training(uid, end, days):
         prev = points[-2][1] if len(points) > 1 else None
         results.append(
             dict(
+                strength=strength(latest[name, mode, equipment], rep_target),
                 name=name,
                 mode=mode,
                 equipment=equipment,
@@ -184,11 +188,14 @@ class ProgressResource(Personal):
         if raw not in ("7", "30", "90"):
             return fail("请选择 7、30 或 90 天")
         days = int(raw)
+        target = request.args.get("target_reps","10")
+        if target not in {str(i) for i in range(1,31)}:
+            return fail("目标次数应为 1 至 30 的整数")
         return success(
             dict(
                 date=end.isoformat(),
                 days=days,
-                training=training(uid, end, days),
+                training=training(uid, end, days, int(target)),
                 body=body(uid, end),
             )
         )

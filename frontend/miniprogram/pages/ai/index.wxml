@@ -27,7 +27,7 @@
   <block wx:else>
   <view wx:if="{{!messages.length && !isOpening}}" class="welcome">
     <text class="welcome-title">今天想了解什么？</text>
-    <text class="welcome-sub">可以聊聊最近的感受，也可以查记录、算热量。</text>
+    <text class="welcome-sub">由 DeepSeek 回答。查自己的数据时，请开启「结合个人记录」。</text>
     <view class="quick-grid">
       <view class="quick-chip" wx:for="{{quickQuestions}}" wx:key="*this"
         data-question="{{item}}" bindtap="chooseQuestion">{{item}}</view>
@@ -63,28 +63,22 @@
 
     <button wx:if="{{mealDraft}}" class="button" bindtap="openDraft">核对餐食草稿 ›</button>
     <view id="chat-mode" class="mode-row" bindtap="toggleSettings">
-      <text class="mode">{{cloud ? '✦ DeepSeek 智能对话' : '本地问答'}}</text>
+      <text class="mode">✦ DeepSeek 智能对话</text>
       <text>{{privateContext ? '结合个人记录' : '不读取个人记录'}}　{{settingsOpen ? '收起 ︿' : '设置 ﹀'}}</text>
     </view>
+    <view wx:if="{{!cloudReady}}" class="explanation">
+      {{historyHint === '正在加载…' ? '正在检查 DeepSeek 配置…' : 'DeepSeek 暂不可用，请检查后端配置。'}}
+      <text class="retry" bindtap="refreshHistory">重新检测</text>
+    </view>
+    <text wx:else class="explanation">发送即同意将问题、检索结果和最近最多 3 轮已授权对话发给 DeepSeek。请勿输入身份信息。</text>
     <view wx:if="{{settingsOpen}}" class="settings">
-      <block wx:if="{{cloudReady}}">
-        <view class="option" wx:if="{{cloudChoice}}">
-          <text>使用 DeepSeek</text>
-          <switch checked="{{cloud}}" disabled="{{isSending || isOpening}}" bindchange="setCloud" color="#0f766e"/>
-        </view>
-        <text class="explanation">开启后，每条问题都会发给 DeepSeek，并附上本地搜索结果和最近 3 轮已授权问答。没有资料也能聊。可随时关闭，请勿输入身份信息。</text>
-        <view class="choices" wx:if="{{!cloudChoice}}">
-          <button class="stay" bindtap="localOnly" disabled="{{isSending || isOpening}}">仅本地</button>
-          <button class="agree" bindtap="enableCloud" disabled="{{isSending || isOpening}}">开启智能对话</button>
-        </view>
-      </block>
-      <view wx:else class="explanation">当前使用本地资料，可查记录和食物热量。<text class="retry" bindtap="refreshHistory">重新检测</text></view>
       <view class="option">
         <text>结合个人记录</text>
         <switch checked="{{privateContext}}" disabled="{{isSending || isOpening}}" bindchange="setPrivate" color="#0f766e"/>
       </view>
-      <text class="explanation">{{cloud ? (privateContext ? '将发送与问题相关的健康记录摘要。' : '想查自己的数据？开启后，相关健康记录摘要也会发送给 DeepSeek。') : '本地问答不会将你的记录发送给 DeepSeek。'}}</text>
+      <text class="explanation">开启后，相关健康记录摘要也会发给 DeepSeek。</text>
     </view>
+    <view wx:if="{{sendError}}" class="send-error">{{sendError}}</view>
     <view class="chat-input">
       <input
         class="real-chat-input"
@@ -95,7 +89,7 @@
         bindinput="editDraftText"
         bindconfirm="sendCurrentQuestion"
       />
-      <button class="send-button" bindtap="sendCurrentQuestion" disabled="{{isSending || isOpening || !draftText}}">{{isSending ? '发送中' : '发送'}}</button>
+      <button class="send-button" bindtap="sendCurrentQuestion" disabled="{{isSending || isOpening || !cloudReady || !draftText}}">{{isSending ? '发送中' : '发送'}}</button>
     </view>
   </view>
 

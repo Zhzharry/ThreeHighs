@@ -1,4 +1,6 @@
 import re
+import sys
+from pathlib import Path
 from uuid import uuid4
 
 from flask import Flask, g, request
@@ -6,7 +8,6 @@ from flask_cors import CORS
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 from werkzeug.exceptions import HTTPException
 from werkzeug.middleware.proxy_fix import ProxyFix
-from pathlib import Path
 from sqlalchemy import inspect
 
 from .api import api_bp
@@ -30,9 +31,11 @@ def create_app(config_class=Config):
     validate_production_config(app.config)
     # Initialize Windows native runtimes on the main thread before HTTP workers
     # run (OpenBLAS may deadlock in a worker while stdin is blocked on a pipe).
-    import sys
     if sys.platform == "win32" and not app.config.get("MIGRATION_ONLY"):
         from .services.report_files import prepare_runtime
+        import scipy.optimize  # noqa: F401
+        import shap  # noqa: F401
+        import xgboost  # noqa: F401
         prepare_runtime()
     if app.config["TRUST_PROXY_COUNT"] > 0:
         app.wsgi_app = ProxyFix(
@@ -54,6 +57,7 @@ def create_app(config_class=Config):
     migrate.init_app(
         app,
         db,
+        directory=str(Path(__file__).resolve().parents[1] / "migrations"),
         compare_type=True,
         render_as_batch=app.config["SQLALCHEMY_DATABASE_URI"].startswith("sqlite"),
     )

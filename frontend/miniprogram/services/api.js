@@ -213,7 +213,7 @@ module.exports = {
   updateMeal: (mealId, data) => request(`/meals/${mealId}`, { method: "PUT", data }),
   deleteMeal: (mealId) => request(`/meals/${mealId}`, { method: "DELETE" }),
   getVitalsTrend: (range = "7d") => request(`/trends/vitals?range=${range}`),
-  getVitalsPrediction: (days = 7) => request(`/predictions/vitals?days=${days}`),
+  getVitalsPrediction: (days = 1) => request(`/predictions/vitals?days=${days}`),
   getAlerts: (date) => request(`/alerts?date=${date}`),
   markAlertRead: (alertId) => request(`/alerts/${alertId}/read`, { method: "PATCH" }),
   uploadReport: (filePath, source, reportDate) => upload("/reports/upload", filePath, {
@@ -235,7 +235,7 @@ module.exports = {
   getAiConversations: (page=1) => request("/ai/conversations?page="+page),
   createAiConversation: (data) => request("/ai/conversations", { method: "POST", data }),
   getAiMessages: (conversationId) => request(`/ai/conversations/${conversationId}/messages`),
-  sendAiMessage: (conversationId, data) => request(`/ai/conversations/${conversationId}/messages`, { method: "POST", data,timeout:data.cloud_consent?35000:12000 }),
+  sendAiMessage: (conversationId, data) => request(`/ai/conversations/${conversationId}/messages`, { method: "POST", data, timeout:35000 }),
   getMineProfile: () => request("/me/profile"),
   updateMineProfile: (data) => request("/me/profile", { method: "PUT", data }),
   uploadMineAvatar: (filePath) => upload("/me/avatar", filePath),

@@ -1,0 +1,7 @@
+# Only needed to prepare local ONNX models outside the runtime image.
+torch>=2.6,<2.12
+transformers==4.53.2
+onnx==1.19.1
+onnxscript>=0.5,<0.6
+safetensors>=0.5
+onnxruntime>=1.20,<2

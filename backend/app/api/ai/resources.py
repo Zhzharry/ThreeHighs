@@ -83,34 +83,48 @@ class AiConversationMessagesResource(Resource):
         content = payload.get("content")
         if not _valid_text(content, 2000):
             return fail("content 必须是 1 到 2000 个字符的非空字符串")
-        if not isinstance(payload.get("use_daily_context", True), bool):
+        if not isinstance(payload.get("use_daily_context", False), bool):
             return fail("use_daily_context 必须是布尔值")
-        mode = payload.get("retrieval_mode", "legacy")
+        mode = payload.get("retrieval_mode", "relevant")
         if mode not in ("legacy", "relevant"):
             return fail("retrieval_mode 仅支持 relevant 或 legacy")
         consent = payload.get("cloud_consent", False)
         if type(consent) is not bool:
             return fail("云端授权必须为布尔值")
-        if consent:
-            # Legacy random excerpts must never be forwarded to the model.
-            mode = "relevant"
+        if not consent:
+            return fail("AI 对话需要同意将问题和检索结果发送给 DeepSeek", 40002)
         ids = payload.get("context_ids", [])
         if (not isinstance(ids, list) or len(ids) > 3
-                or any(type(n) is not int or not 0 < n < 2**63 for n in ids)
-                or (ids and not consent)):
+                or any(type(n) is not int or not 0 < n < 2**63 for n in ids)):
             return fail("context_ids 仅供已授权的智能对话使用，最多提供三个回复 ID")
         data = store.send_message(
             context_ids=ids,
-            cloud_consent=consent,
-            retrieval_mode=mode,
             conversation_id=conversation_id,
             content=content,
-            use_daily_context=payload.get("use_daily_context", not consent),
+            use_daily_context=payload.get("use_daily_context", False),
             related_date=payload.get("related_date"),
             user_id=current_user_id(),
         )
         if data is None:
             return fail("会话不存在", 40401, 404)
+        state = data.get("provider_status")
+        if state != "ok" or data.get("retrieval", {}).get("mode") != "deepseek":
+            reasons = {
+                "not_configured": "后端尚未配置 DeepSeek，请联系管理员",
+                "http_401": "DeepSeek 授权失败，请联系管理员",
+                "http_402": "DeepSeek 账户余额不足，请联系管理员",
+                "http_429": "DeepSeek 请求过于频繁，请稍后重试",
+                "timeout": "DeepSeek 响应超时，请重试",
+                "unverified_number": "DeepSeek 回复中的数据无法核实，请重试",
+                "review": "DeepSeek 回复未通过安全检查，请重新提问",
+                "incomplete": "DeepSeek 回复不完整，请重试",
+            }
+            status = 503 if state in {"not_configured", "http_429"} else 502
+            return {
+                "code": status * 100 + 1,
+                "message": reasons.get(state, "DeepSeek 暂时不可用，请稍后重试"),
+                "data": {"provider_status": state},
+            }, status
         return success(data)
 
 

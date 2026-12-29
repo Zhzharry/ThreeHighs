@@ -115,16 +115,14 @@ def messages_url(client):
 
 
 @pytest.mark.parametrize("size", [0, 1, 2, 3, 15])
-def test_real_hits_and_history(client, size):
+def test_real_hits(client, size):
     db.session.add_all(FoodItem(**food(i)) for i in range(1, size + 1))
     db.session.commit()
-    url = messages_url(client)
-    data = client.post(url, json={"content": "问题"}).get_json()["data"]
-    retrieval = data["retrieval"]
+    retrieval = RagDemoService.answer(7, "问题")
     items = retrieval["items"]
     assert retrieval["collection"] == "database_demo_rag"
     assert retrieval["mode"] == "no_llm_first_last_random"
-    assert retrieval["hit_count"] == len(items) == min(size, 3)
+    assert len(items) == min(size, 3)
     assert [item["position"] for item in items] == ["first", "last", "random"][:size]
     assert items == RagDemoService.answer(7, "问题")["items"]
     assert len({item["source_id"] for item in items}) == len(items)
@@ -132,11 +130,9 @@ def test_real_hits_and_history(client, size):
         assert items[0]["source_id"] == "1"
         if size > 1:
             assert items[1]["source_id"] == str(size)
-        assert len(data["assistant_message"]["content"].splitlines()) == len(items)
+        assert len(retrieval["content"].splitlines()) == len(items)
     else:
-        assert "暂无" in data["assistant_message"]["content"]
-    assert client.get(url).get_json()["data"] == [data["user_message"], data["assistant_message"]]
-    assert client.get(URL).get_json()["data"]["items"][0]["last_message"] == data["assistant_message"]["content"]
+        assert "暂无" in retrieval["content"]
 
 
 def test_public_mode_skips_all_private_queries(client):
@@ -147,7 +143,6 @@ def test_public_mode_skips_all_private_queries(client):
         notice("offline", "offline-only"),
     ])
     db.session.commit()
-    url = messages_url(client)
     statements = []
 
     def record(conn, cursor, statement, *args):
@@ -155,21 +150,19 @@ def test_public_mode_skips_all_private_queries(client):
 
     event.listen(db.engine, "before_cursor_execute", record)
     try:
-        response = client.post(url, json={"content": "问题", "use_daily_context": False})
+        data = RagDemoService.answer(7, "问题", use_daily_context=False)
     finally:
         event.remove(db.engine, "before_cursor_execute", record)
-    data = response.get_json()["data"]
-    assert [x["source"] for x in data["retrieval"]["items"]] == ["food_items", "announcements"]
+    assert [x["source"] for x in data["items"]] == ["food_items", "announcements"]
     for model in (HealthProfile, DailyRecord, VitalRecord, ReportIndicator, HealthAlert):
         assert model.__tablename__ not in " ".join(statements)
     for text in ("draft-only", "offline-only", "secret"):
         assert text not in str(data)
-        assert text not in str(client.get(url).get_json())
-    assert "公开" in data["assistant_message"]["content"]
-    private = client.post(url, json={"content": "问题"}).get_json()["data"]
-    assert "secret" in private["assistant_message"]["content"]
-    assert "公开" in private["assistant_message"]["content"]
-    assert len({(x["source"], x["source_id"]) for x in private["retrieval"]["items"]}) == 3
+    assert "公开" in data["content"]
+    private = RagDemoService.answer(7, "问题")
+    assert "secret" in private["content"]
+    assert "公开" in private["content"]
+    assert len({(x["source"], x["source_id"]) for x in private["items"]}) == 3
 
 
 def test_only_unpublished_or_other_users(client):
@@ -190,7 +183,7 @@ def test_only_unpublished_or_other_users(client):
     assert len(RagDemoService.retrieve(8)) == 3
     foreign = AiRepository.create("other", user_id=8)["conversation_id"]
     url = f"{URL}/{foreign}"
-    assert client.post(url + "/messages", json={"content": "test"}).status_code == 404
+    assert client.post(url + "/messages", json={"content": "test", "cloud_consent": True}).status_code == 404
     assert client.get(url + "/messages").status_code == 404
     assert client.delete(url).status_code == 404
     assert client.get(URL).get_json()["data"]["total"] == 0
@@ -231,7 +224,8 @@ def test_context_read_only(client):
     assert cards == [{"label": "收缩压", "value": "118", "unit": "mmHg", "level": "low"}]
 
 
-def test_exchange_rollback(client):
+def test_exchange_rollback(client, monkeypatch):
+    monkeypatch.setattr("app.services.coach.cloud", lambda *args: ("测试回答", "ok", 10))
     url = messages_url(client)
 
     def fail_assistant(mapper, connection, target):
@@ -241,7 +235,7 @@ def test_exchange_rollback(client):
     event.listen(AiMessage, "before_insert", fail_assistant)
     try:
         with pytest.raises(RuntimeError, match="insert failed"):
-            client.post(url, json={"content": "test"})
+            client.post(url, json={"content": "test", "cloud_consent": True})
     finally:
         event.remove(AiMessage, "before_insert", fail_assistant)
     assert AiMessage.query.count() == 0

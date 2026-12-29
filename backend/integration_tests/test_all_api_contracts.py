@@ -94,7 +94,8 @@ def admin_headers(api_client):
     return {"Authorization": f"Bearer {data['token']}"}
 
 
-def test_every_registered_api_endpoint_and_demo_rag(api_client, user_headers, admin_headers):
+def test_every_registered_api_endpoint_and_demo_rag(api_client, user_headers, admin_headers, monkeypatch):
+    monkeypatch.setattr("app.services.coach.cloud", lambda *args: ("测试回答", "ok", 10))
     from app.services.demo_store import today_str
 
     today = today_str()
@@ -310,6 +311,13 @@ def test_every_registered_api_endpoint_and_demo_rag(api_client, user_headers, ad
     ok(api_client.get("/api/v1/trends/vitals?range=7d", headers=user_headers))
     prediction = ok(api_client.get("/api/v1/predictions/vitals?days=7", headers=user_headers))
     assert prediction["days"] == 7
+    comparison = ok(api_client.get("/api/v1/predictions/compare",headers=user_headers))
+    assert comparison["status"] in ("insufficient","ok")
+    opt="/api/v1/nutrition/optimize"
+    assert len(ok(api_client.get(opt,headers=user_headers)))>=3
+    plan=ok(api_client.post(opt,headers=user_headers,json={
+        "foods":["169757","171077","170379"],"calories":520,"protein_g":30,"salt":1}))
+    assert plan["summary"]["protein_g"]>=30 and len(plan["foods"])==3
     ok(api_client.get(f"/api/v1/alerts?date={today}", headers=user_headers))
     ok(api_client.patch(f"/api/v1/alerts/{alert_id}/read", headers=user_headers))
 
@@ -409,7 +417,7 @@ def test_every_registered_api_endpoint_and_demo_rag(api_client, user_headers, ad
         api_client.post(
             f"/api/v1/ai/conversations/{conversation_id}/messages",
             json={
-                "content": "请读取数据库里的RAG内容",
+                "content": "今天血压是多少", "cloud_consent": True,
                 "use_daily_context": True,
                 "related_date": today,
             },
@@ -417,10 +425,8 @@ def test_every_registered_api_endpoint_and_demo_rag(api_client, user_headers, ad
         )
     )
     retrieval = ai_reply["retrieval"]
-    assert retrieval["mode"] == "no_llm_first_last_random"
-    assert retrieval["hit_count"] == 3
-    assert [item["position"] for item in retrieval["items"]] == ["first", "last", "random"]
-    assert ai_reply["assistant_message"]["content"].count("\n") == 2
+    assert retrieval["mode"] == "deepseek" and ai_reply["provider_status"] == "ok"
+    assert ai_reply["assistant_message"]["content"] == "测试回答"
     ok(api_client.get("/api/v1/ai/conversations?page=1&page_size=20", headers=user_headers))
     messages = ok(
         api_client.get(f"/api/v1/ai/conversations/{conversation_id}/messages", headers=user_headers)
@@ -430,11 +436,12 @@ def test_every_registered_api_endpoint_and_demo_rag(api_client, user_headers, ad
     assert api_client.post(path, headers=user_headers, json={
         "content":"血压", "retrieval_mode":"bad"
     }).status_code == 400
-    local = ok(api_client.post(path, headers=user_headers, json={
-        "content":"我今天的血压", "retrieval_mode":"relevant", "related_date":today
+    follow_up = ok(api_client.post(path, headers=user_headers, json={
+        "content":"我今天的血压", "retrieval_mode":"relevant", "related_date":today,
+        "cloud_consent":True, "use_daily_context":True
     }))
-    assert local["retrieval"]["mode"]=="local_ranked"
-    assert local["assistant_message"]["content"]
+    assert follow_up["retrieval"]["mode"] == "deepseek"
+    assert follow_up["assistant_message"]["content"]
     assert len(ok(api_client.get(path,headers=user_headers)))==4
     ok(api_client.delete(f"/api/v1/ai/conversations/{conversation_id}", headers=user_headers))
 

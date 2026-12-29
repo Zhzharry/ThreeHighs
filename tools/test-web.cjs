@@ -38,6 +38,9 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         ADMIN_PASSWORD = "test-only"
         RATELIMIT_STORAGE_URI = "memory://"
         CORS_ORIGINS = [sys.argv[1]]
+    import app.services.coach as coach
+    TestConfig.DEEPSEEK_API_KEY = "stub"
+    coach.cloud = lambda *args: ("测试回答", "ok", 10)
     api = make_server("127.0.0.1", 0, create_app(TestConfig))
     threading.Thread(target=api.serve_forever, daemon=True).start()
     chrome = os.environ.get("CHROME_PATH") or r"C:\Program Files\Google\Chrome\Application\chrome.exe"

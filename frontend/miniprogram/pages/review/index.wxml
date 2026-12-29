@@ -27,12 +27,24 @@
         <text wx:if="{{item.delta!=null}}">　变化 {{item.delta}}</text>
       </view>
     </view>
+    <view class="card" wx:if="{{info.training.records.length}}">
+      <picker range="{{targets}}" value="{{target-1}}" bindchange="repTarget">
+        <view class="title">每组目标　{{target}} 次　修改 ›</view>
+      </picker>
+      <text>按最近一次训练的最高负重组评估。用力程度 RPE 为 8 时，估计还能做 2 次。单次力量只估算 1 至 10 次的负重组，不能作为试举目标。</text>
+    </view>
     <view class="card" wx:for="{{info.training.records}}" wx:key="index">
       <view class="title">{{item.name}} · {{item.equipment || item.mode}}</view>
       <view>{{item.date}}　{{item.sets}} 组 · 容量 {{item.volume}} kg</view>
       <view wx:if="{{item.change!=null}}">比上次 {{item.change}}%　上次 {{item.previous}} kg</view>
       <view wx:if="{{item.max_weight!=null}}">最大负重 {{item.max_weight}} kg · 最佳容量 {{item.best}} kg</view>
       <text>近期容量　{{item.trend}}</text>
+      <view class="line" wx:if="{{item.strength}}">
+        <view wx:if="{{item.strength.epley!=null}}">估计单次最大力量　{{item.strength.epley}} {{item.strength.unit}}</view>
+        <view>{{item.strength.peak}} {{item.strength.unit}}　达标 {{item.strength.reached}} / {{item.strength.working_sets}} 组</view>
+        <view wx:if="{{item.strength.min_rir!=null}}">最少剩余次数约 {{item.strength.min_rir}} 次</view>
+        <text>{{item.strength.hint}}</text>
+      </view>
     </view>
     <view class="card"><view class="title">体重变化</view>
       <view>体重 {{info.body.weight || '—'}} kg　BMI {{info.body.bmi || '—'}}</view>

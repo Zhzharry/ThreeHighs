@@ -267,7 +267,16 @@ async function exercise(width) {
     assert(requests.at(-1).method==="DELETE" && !find(".meal-history"),"整餐删除失败")
     await energy(null)
     assert(!find(".meal-history"),"再次进入仍有饮食记录")
-    await send("PASS "+width+"px 管理后台内容宽 "+adminWidth+"px，保存后两种刷新断网仅重读、自定义食物七项、米饭 "+kcal+
+    step="配餐求解与草稿"
+    find("#planMeal").closest("details").open=true
+    for(const opt of all("#planMeal option").slice(0,3)) opt.selected=true
+    for(const [name,value] of Object.entries({calories:520,protein_g:30,salt:1}))
+      fill("#planMeal [name="+name+"]",value)
+    await click("#planMeal button")
+    await wait(field(3,"name"),x=>!!x.value)
+    assert(!find(".meal-history"),"草稿不应自动保存")
+    layout()
+    await send("PASS "+width+"px 配餐草稿、管理后台内容宽 "+adminWidth+"px，保存后两种刷新断网仅重读、自定义食物七项、米饭 "+kcal+
       " kcal/100g、改量、手填 0、模糊确认、多食物，能量 "+before+" → "+after+" → 缺失")
   } catch (error) {
     await send("FAIL "+width+"px "+step+" "+error.stack)

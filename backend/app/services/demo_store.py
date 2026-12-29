@@ -716,41 +716,27 @@ class DemoStore:
         return AiRepository.messages(conversation_id, user_id)
 
     def send_message(
-        self, conversation_id, content, use_daily_context=True, related_date=None, user_id=1,
-        retrieval_mode='legacy',cloud_consent=False,context_ids=(),
+        self, conversation_id, content, use_daily_context=False, related_date=None, user_id=1,
+        context_ids=(),
     ):
         from app.repositories import AiRepository
-        from app.services.rag_demo import RagDemoService
+        from app.services.coach import coach
 
         conversation = AiRepository.get(conversation_id, user_id)
         if conversation is None:
             return None
-        if cloud_consent or retrieval_mode == "relevant":
-            from app.services.coach import coach
-            history = []
-            if cloud_consent and context_ids:
-                try:
-                    history = AiRepository.recent_context(conversation, context_ids, use_daily_context)
-                except Exception as exc:
-                    from flask import current_app
-                    db.session.rollback()
-                    current_app.logger.warning("AI context unavailable (%s)", type(exc).__name__)
-            rag_result = coach(user_id, content, use_daily_context, related_date, cloud_consent, history)
-            # History stores text only. Preserve source labels without storing extra
-            # health records, and keep the model's input independent of UI labels.
-            if rag_result["mode"] == "local_ranked" and rag_result["items"]:
-                labels = {
-                    "health_readings": "三高测量", "workouts": "训练记录",
-                    "body_measurements": "体测", "meal_records": "饮食记录",
-                    "nutrition_catalogue": "食物成分表", "vital_records": "血压血糖",
-                    "report_indicators": "报告指标", "announcements": "公告",
-                }
-                rag_result["content"] = "\n\n".join(
-                    f"相关资料 {i} · {labels.get(hit['source'], '资料库')}\n{hit['content']}"
-                    for i, hit in enumerate(rag_result["items"], 1)
-                )
-        else:
-            rag_result = RagDemoService.answer(user_id, content, use_daily_context=use_daily_context)
+        history = []
+        if context_ids:
+            try:
+                history = AiRepository.recent_context(conversation, context_ids, use_daily_context)
+            except Exception as exc:
+                from flask import current_app
+                db.session.rollback()
+                current_app.logger.warning("AI context unavailable (%s)", type(exc).__name__)
+        rag_result = coach(user_id, content, use_daily_context, related_date, True, history)
+        if rag_result.get("mode") != "deepseek" or rag_result.get("provider_status") != "ok":
+            # Keep the exchange atomic. A failed attempt must not look like an answer.
+            return {"provider_status": rag_result.get("provider_status", "invalid_response")}
         user_message, assistant_message = AiRepository.add_exchange(
             conversation, content, rag_result["content"]
         )
@@ -762,6 +748,7 @@ class DemoStore:
             "assistant_message": assistant_message,
             "retrieval": {
                 "collection": rag_result["collection"],
+                **({"semantic": True} if rag_result.get("semantic") else {}),
                 "mode": rag_result["mode"],
                 "hit_count": len(rag_result["items"]),
                 "items": rag_result["items"],

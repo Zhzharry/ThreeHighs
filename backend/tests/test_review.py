@@ -333,13 +333,17 @@ def test_two_users_report_conversation_and_export(app):
     cid = data(a.post(API + "/ai/conversations", json={}))["conversation_id"]
     messages = API + f"/ai/conversations/{cid}/messages"
     assert b.get(messages).status_code == 404
-    assert b.post(messages, json={"content": "测试"}).status_code == 404
+    assert b.post(messages, json={"content": "测试", "cloud_consent": True}).status_code == 404
     assert data(a.get(messages)) == []
     export = data(b.get(API + "/me/data-export"))
     assert all(export["counts"][k] == 0 for k in ("medical_reports", "report_indicators", "ai_conversations"))
 
 
-def test_rejected_result_is_not_presented_as_fact(app):
+def test_rejected_result_is_not_presented_as_fact(app, monkeypatch):
+    def check_report(q, facts, history=()):
+        assert "待纠正指标" not in str(facts)
+        return "已核对", "ok", 10
+    monkeypatch.setattr("app.services.coach.cloud", check_report)
     client = login(app, "a")
     uid = data(client.get(API + "/me/profile"))["user"]["id"]
     with app.app_context():
@@ -350,7 +354,7 @@ def test_rejected_result_is_not_presented_as_fact(app):
     data(login_admin(app).patch(API + f"/admin/reports/{rid}/review", json={"status": "rejected"}))
     assert data(client.get(API + f"/reports/{rid}"))["status"] == "rejected"
     cid = data(client.post(API + "/ai/conversations", json={}))["conversation_id"]
-    result = data(client.post(API + f"/ai/conversations/{cid}/messages", json={"content": "报告"}))
+    result = data(client.post(API + f"/ai/conversations/{cid}/messages", json={"content": "报告", "cloud_consent": True, "use_daily_context": True}))
     answer = result["assistant_message"]["content"]
     assert "待纠正指标" not in answer or any(word in answer for word in ("驳回", "拒绝", "rejected"))
 

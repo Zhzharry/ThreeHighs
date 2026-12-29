@@ -4,20 +4,21 @@ const tip=title=>wx.showToast({title,icon:"none"})
 const today=()=>new Date(Date.now()+28800000).toISOString().slice(0,10)
 const result=r=>{if(r.code!==0) throw new Error(r.message);return r.data}
 Page({
-  data:{days:7,ranges:[7,30,90],fields:Object.keys(fields).map(key=>({key,label:fields[key]})),values:{}},
+  data:{target:10,targets:Array.from({length:30},(_,i)=>i+1),days:7,ranges:[7,30,90],fields:Object.keys(fields).map(key=>({key,label:fields[key]})),values:{}},
   onLoad(o){
     this.setData({date:o.date&&o.date<=today()?o.date:today()})
     this.off=api.onConsentLost(()=>{this.closed=true;this.setData({info:null,review:null,values:{},history:[]})})
     this.refresh()
   },
   onUnload(){this.closed=true;this.off?.()},
+  repTarget(e){this.setData({target:Number(e.detail.value)+1});this.refresh()},
   period(e){this.setData({days:Number(e.currentTarget.dataset.days)});this.refresh()},
   async refresh(){
     const ticket=this.ticket={}
     const {date,days}=this.data
     try{
       const query="?date="+date+"&days="+days
-      const [info,review]=await Promise.all(["/fitness/progress","/monitoring/review"].map(path=>api.request(path+query).then(result)))
+      const [info,review]=await Promise.all(["/fitness/progress","/monitoring/review"].map(path=>api.request(path+query+(path==="/fitness/progress"?"&target_reps="+this.data.target:"")).then(result)))
       review.stats.forEach(s=>{s.series=s.trend.slice(-7).join(" → ")})
       if(this.closed||ticket!==this.ticket)return
       const list=info.body.details

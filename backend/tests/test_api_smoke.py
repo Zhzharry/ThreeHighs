@@ -713,7 +713,8 @@ def test_daily_repositories_import_restart_and_user_isolation():
             db.engine.dispose()
 
 
-def test_remaining_repositories_restart_isolation_and_app_state_cleanup():
+def test_remaining_repositories_restart_isolation_and_app_state_cleanup(monkeypatch):
+    monkeypatch.setattr("app.services.coach.cloud", lambda *args: ("测试回答", "ok", 10))
     with TemporaryDirectory() as temp_dir:
         database_path = Path(temp_dir) / "remaining-repositories.db"
 
@@ -760,7 +761,7 @@ def test_remaining_repositories_restart_isolation_and_app_state_cleanup():
         conversation_id = conversation["conversation_id"]
         assert client_one.post(
             f"/api/v1/ai/conversations/{conversation_id}/messages",
-            json={"content": "血压偏高怎么办"}, headers=headers_one,
+            json={"content": "血压偏高怎么办", "cloud_consent": True}, headers=headers_one,
         ).status_code == 200
 
         with app.app_context():
@@ -872,14 +873,15 @@ def test_personal_data_export_excludes_security_fields():
     assert all("mongo_trace_id" not in item for item in export["data"]["ai_messages"])
 
 
-def test_ai_message_contract():
+def test_ai_message_contract(monkeypatch):
+    monkeypatch.setattr("app.services.coach.cloud", lambda *args: ("测试回答", "ok", 10))
     test_client = client()
     created = test_client.post("/api/v1/ai/conversations", json={"title": "血压偏高怎么办"}).get_json()
     conversation_id = created["data"]["conversation_id"]
 
     response = test_client.post(
         f"/api/v1/ai/conversations/{conversation_id}/messages",
-        json={"content": "血压偏高怎么办", "use_daily_context": True},
+        json={"content": "血压偏高怎么办", "cloud_consent": True, "use_daily_context": True},
     )
     payload = response.get_json()
 

@@ -11,7 +11,7 @@
     </view>
     <view wx:if="{{tab !== 2 && !loading && !form && !error}}" class="row datebar">
       <text class="link" bindtap="repeatLast">复用最近训练</text>
-      <navigator class="link" url="/pages/review/index?date={{date}}">进步与围度 ›</navigator>
+      <navigator class="link" url="/pages/review/index?date={{date}}">力量估算与围度 ›</navigator>
     </view>
     <view class="empty" wx:if="{{loading}}">正在读取记录…</view>
     <view class="card empty" wx:elif="{{error}}">{{error}}<view class="link" bindtap="refresh">重新加载</view></view>

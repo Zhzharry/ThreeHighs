@@ -31,6 +31,13 @@ class TestConfig(Config):
     WECHAT_MOCK_OPENID = "native-flow-test"
     RATELIMIT_STORAGE_URI = "memory://"
 
+if os.getenv("TEST_CHAT_STUB") == "flow":
+    import app.services.coach as coach
+    TestConfig.DEEPSEEK_API_KEY = "stub"
+    def answer(q, context, history=()):
+        excerpts = [item["内容"] for item in context["本地搜索结果"]]
+        return "模拟回复 " + " ".join(excerpts), "ok", 54
+    coach.cloud = answer
 if os.getenv("TEST_CHAT_STUB") == "1":
     import app.services.coach as coach
     TestConfig.DEEPSEEK_API_KEY = "stub"
@@ -115,6 +122,7 @@ function installWx(origin) {
         const target = new URL(url)
         assert.equal(target.origin, origin, "请求只能发往本次测试的 Flask 端口")
         if (method === "POST" && target.pathname.endsWith("/messages") && (cloudAI || mockAI)) {
+          assert.equal(data.cloud_consent, true)
           assert.equal(data.use_daily_context, false)
           assert.ok(data.content === "150克米饭热量" || (mockAI && data.content === "我会生病嘛？"))
         }
@@ -335,8 +343,8 @@ async function reports(date, api) {
       assert.equal(page.data.records.selectedReport.state,"completed")
       const chat=(await api.createAiConversation({title:"核对报告",source:"manual",related_date:date})).data
       const answer=(await api.sendAiMessage(chat.conversation_id,{content:"我的报告异常",related_date:date,
-        use_daily_context:true,retrieval_mode:"relevant"})).data
-      assert.equal(answer.retrieval.mode,"local_tools")
+        cloud_consent:true,use_daily_context:true,retrieval_mode:"relevant"})).data
+      assert.equal(answer.retrieval.mode,"deepseek")
       assert.equal(answer.retrieval.items[0].source_id,String(id))
       assert.match(answer.assistant_message.content,/7[.]32/)
       assert.equal((await api.deleteReport(id)).code,0)
@@ -349,14 +357,13 @@ async function chat() {
   const page = mount("ai")
   await page.loadConversations()
   assert.equal(page.data.historyHint, "暂无对话")
-  assert.equal(page.data.cloudReady, cloudAI || mockAI, "检查测试后端的 DeepSeek 配置")
+  assert.equal(page.data.cloudReady, true, "检查测试后端的 DeepSeek 配置")
   page.createNewConversation()
   page.setPrivate(event({}, false))
-  if (cloudAI || mockAI) page.setCloud(event({}, true))
   const question = "150克米饭热量"
   page.editDraftText(event({}, question))
   await page.sendCurrentQuestion()
-  assert.equal(page.data.cloud, cloudAI || mockAI)
+  assert.equal(page.data.cloudReady, true)
   assert.equal(page.data.isSending, false)
   assert.equal(page.data.messages.length, 2, lastToast)
   const id = page.data.currentConversationId
@@ -364,8 +371,7 @@ async function chat() {
   const reply = onlyCall("POST", path).data
   const message = page.data.messages[1]
   assert.match(message.text, /195/)
-  if (cloudAI || mockAI) {
-    console.log(mockAI ? "模拟 DeepSeek" : "DeepSeek", reply.provider_status, "Tokens", reply.total_tokens)
+  {
     if (mockAI) assert.equal(reply.total_tokens, 54)
     assert.equal(reply.provider_status, "ok")
     assert.equal(message.modeLabel, "DeepSeek · AI 生成")
@@ -380,16 +386,13 @@ async function chat() {
       assert.equal(page.data.messages.at(-1).modeLabel,"DeepSeek · AI 生成")
       assert.equal(page.data.messages.at(-1).evidence,"")
     }
-    page.setCloud(event({}, false))
-  } else {
-    assert.equal(reply.provider_status, undefined)
-    assert.equal(message.modeLabel, "本地资料")
   }
-  const since = calls.length
-  await page.chooseQuestion(event({question}))
-  const local = onlyCall("POST", path, since).data
-  assert.equal(local.provider_status, undefined)
-  assert.equal(page.data.messages.at(-1).modeLabel, "本地资料")
+  if (!cloudAI && !mockAI) {
+    const since = calls.length
+    await page.chooseQuestion(event({question}))
+    assert.equal(onlyCall("POST", path, since).data.provider_status, "ok")
+    assert.equal(page.data.messages.at(-1).modeLabel, "DeepSeek · AI 生成")
+  }
   const fresh = mount("ai")
   await fresh.loadConversations()
   assert.equal(fresh.data.chatRecords[0].id, id)
@@ -397,13 +400,13 @@ async function chat() {
   assert.deepEqual(fresh.data.messages.map(m => m.text), page.data.messages.map(m => m.text))
   assert.deepEqual(fresh.data.messages.map(m => m.modeLabel), page.data.messages.map(m => m.modeLabel))
   assert.deepEqual(fresh.data.messages.map(m => m.evidence), page.data.messages.map(m => m.evidence))
-  console.log("PASS 小程序 AI 输入、195 kcal、授权状态、手动关闭后本地检索、重开会话回读")
+  console.log("PASS 小程序 AI 输入、195 kcal、授权状态、强制模型回复、重开会话回读")
 }
 
 async function run() {
   const server = spawn(resolve(root, ".venv/Scripts/python.exe"), ["-B", "-X", "utf8", "-c", fixture], {
     cwd: resolve(root, "backend"), windowsHide: true, stdio: ["pipe", "pipe", "inherit"],
-    env: { ...process.env, TEST_CHAT_STUB: mockAI ? "1" : "0",
+    env: { ...process.env, TEST_CHAT_STUB: mockAI ? "1" : cloudAI ? "0" : "flow",
       DEEPSEEK_API_KEY: cloudAI ? process.env.DEEPSEEK_API_KEY || "" : "" }
   })
   const closed = once(server, "close")
@@ -437,8 +440,53 @@ async function run() {
     assert.equal(review.data.info.training.records[0].volume,2560)
     assert.ok(review.data.review.stats.find(x=>x.key==="tc"))
     console.log("PASS 成长分析、围度保存、周报训练容量和血脂统计")
+    assert.equal(review.data.info.training.records[0].strength.epley,50.7)
+    const daily=mount("daily")
+    await daily.compareNext()
+    assert.equal(daily.data.compareData?.status,"insufficient",daily.data.compareError)
+    await daily.openPlanner()
+    assert.equal(daily.data.planOptions.length,8,daily.data.planError)
+    for(const i of [0,1,2])daily.toggleIngredient({currentTarget:{dataset:{i}}})
+    const record=(await api.getTodayRecord()).data.record
+    daily.setData({planForm:{calories:"520",protein_g:"30",salt:"1"},currentRecordId:record.id})
+    await daily.solveMeal()
+    assert.equal(daily.data.planDraft?.foods.length,3,daily.data.planError)
+    daily.acceptPlan()
+    assert.equal(daily.data.mealForm.foods.length,3)
+    assert.equal(daily.data.mealForm.meal_type,"lunch")
+    assert.ok(daily.data.mealForm.foods.every(f=>f.result?.auto.calories))
+    assert.equal((await api.getMeals(record.id)).data.meals.length,0)
+    await daily.saveMeal()
+    assert.equal((await api.getMeals(record.id)).data.meals[0].foods.length,3,lastToast)
+    daily.onUnload()
+    console.log("PASS 次日预测门槛、单侧力量、配餐草稿确认后保存与回读")
     await reports(date, api)
     await require("./test-web-algorithms.cjs")(port,storage.get("access_token"),date)
+    // Populate the isolated user's history through the same API the page uses.
+    const today=new Date(Date.now()+28800000).toISOString().slice(0,10)
+    for(let k=32;k>=0;--k){
+      const d=new Date(Date.parse(today)-k*86400000).toISOString().slice(0,10)
+      const r=k?(await api.createDailyRecord(d)).data.record:record
+      const res=await api.updateVitals(r.id,{fasting_glucose:5+0.1*(k%7),weight_kg:71,measured_at:d+"T00:00:00"})
+      assert.equal(res.code,0,res.message)
+    }
+    const trend=mount("daily")
+    await trend.loadPredictionData()
+    assert.equal(trend.data.records.predictionList.length,1)
+    assert.equal(trend.data.records.predictionList[0].date,new Date(Date.parse(today)+86400000).toISOString().slice(0,10))
+    await trend.compareNext()
+    assert.equal(trend.data.compareData?.status,"ok",trend.data.compareError)
+    assert.equal(trend.data.compareData.validation_count,6)
+    assert.ok(trend.data.compareData.effects.length)
+    trend.onUnload()
+    const ai=mount("ai")
+    await ai.loadConversations()
+    ai.createNewConversation()
+    ai.setPrivate(event({},true))
+    await ai.sendQuestion("那天秤上显示几公斤")
+    assert.match(ai.data.messages.at(-1).text,/71/)
+    assert.match(ai.data.messages.at(-1).modeLabel,/语义检索/)
+    console.log("PASS 33 天血糖实测写入、次日回测与贡献、口语化体重查询")
     for (const call of calls) {
       assert.ok(call.status >= 200 && call.status < 300 && call.code === 0, call.message)
       assert.equal(typeof call.message, "string")

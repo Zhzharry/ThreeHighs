@@ -19,7 +19,7 @@ def test_cloud_and_draft(client, monkeypatch):
         return "根据本次查询结果。", "ok", 18
 
     monkeypatch.setattr("app.services.coach.cloud", fake)
-    assert ask("本周周报").json["data"]["retrieval"]["mode"] == "local_tools"
+    assert ask("本周周报").status_code == 400
     assert ask("记录两个鸡蛋", cloud_consent=True).json["data"]["draft"]["foods"]
     assert ask("停药", cloud_consent=True).status_code == 200
     assert ask("本周周报", cloud_consent=1).status_code == 400
@@ -30,11 +30,12 @@ def test_cloud_and_draft(client, monkeypatch):
     assert calls == ["记录两个鸡蛋", "停药", "150克米饭热量"]
 
 
-def test_fallback(client):
+def test_no_fallback(client):
     client.application.config.update(DEEPSEEK_API_KEY="")
     with client.application.app_context():
+        assert coach(1, "测试", False, None, False)["provider_status"] == "consent_required"
         r = coach(1, "150克米饭热量", False, None, True)
-        assert "195" in r["content"] and r["mode"] == "local_fallback"
+        assert r == {"provider_status": "not_configured", "mode": "error"}
 
 
 def test_cloud_diagnostics(client, monkeypatch):
@@ -46,7 +47,7 @@ def test_cloud_diagnostics(client, monkeypatch):
     cid = client.post(path, json={"title": "Synthetic"}).json["data"]["conversation_id"]
 
     def ask(q="150克米饭热量", consent=True):
-        return client.post(
+        response = client.post(
             f"{path}/{cid}/messages",
             json=dict(
                 content=q,
@@ -54,7 +55,11 @@ def test_cloud_diagnostics(client, monkeypatch):
                 use_daily_context=False,
                 retrieval_mode="relevant",
             ),
-        ).json["data"]
+        )
+        if response.status_code != 200:
+            assert response.status_code in (400, 502, 503)
+            assert "assistant_message" not in (response.json["data"] or {})
+        return response.json["data"]
 
     assert ask()["provider_status"] == "not_configured"
     client.application.config.update(DEEPSEEK_API_KEY="test-placeholder")
@@ -71,14 +76,14 @@ def test_cloud_diagnostics(client, monkeypatch):
             pass
 
     monkeypatch.setattr("app.services.coach.HTTPSConnection", Connection)
-    assert "provider_status" not in ask(consent=False)
+    assert ask(consent=False) is None
     assert ask("记录两个鸡蛋")["provider_status"] == "dns_error"
     assert ask("停药")["provider_status"] == "dns_error"
     assert ask("xyzzyyy")["provider_status"] == "dns_error"
     result = ask()
     assert result["provider_status"] == "dns_error"
     assert "total_tokens" not in result
-    assert "195" in result["assistant_message"]["content"]
+    assert client.get(f"{path}/{cid}/messages").json["data"] == []
     assert "test-placeholder" not in str(result)
 
     class Response:
@@ -122,10 +127,7 @@ def test_session_context_and_privacy(client, monkeypatch):
     for ids in ([True], [0], [1, 2, 3, 4], ["1"], "abc", [{}]):
         assert send("你好", ids).status_code == 400
     assert send("你好", [1], cloud=False).status_code == 400
-    for q, expected in [("我会生病嘛？", "担心"), ("今天血压是多少", "每日记录")]:
-        msg = send(q, cloud=False).json["data"]["assistant_message"]
-        assert expected in msg["content"]
-    assert "开启" in send("今天血压是多少", personal=False, cloud=False).json["data"]["assistant_message"]["content"]
+    assert send("今天血压是多少", cloud=False).status_code == 400
     assert not calls
     ids = []
     for q in ("我会生病嘛？", "今天血压是多少", "那昨天呢？", "你好", "在吗"):
@@ -201,15 +203,14 @@ def test_rice_question_routes_to_cloud_with_catalogue(client, monkeypatch):
     monkeypatch.setattr("app.services.coach.cloud", fake)
     path = "/api/v1/ai/conversations"
     cid = client.post(path, json={}).json["data"]["conversation_id"]
-    for cloud in (False, True):
-        for q in ("米饭的热量是多杀呢", "米饭的热量是多少呢"):
-            data = client.post(f"{path}/{cid}/messages", json=dict(
-                content=q, retrieval_mode="relevant", use_daily_context=True, cloud_consent=cloud
-            )).json["data"]
-            assert data["retrieval"]["mode"] == ("deepseek" if cloud else "local_ranked")
-            assert data["retrieval"]["items"][0]["source"] == "nutrition_catalogue"
-            assert "130" in data["assistant_message"]["content"]
-            assert "no_evidence" not in data["assistant_message"]["content"]
+    for q in ("米饭的热量是多杀呢", "米饭的热量是多少呢"):
+        data = client.post(f"{path}/{cid}/messages", json=dict(
+            content=q, retrieval_mode="relevant", use_daily_context=True, cloud_consent=True
+        )).json["data"]
+        assert data["retrieval"]["mode"] == "deepseek"
+        assert data["retrieval"]["items"][0]["source"] == "nutrition_catalogue"
+        assert "130" in data["assistant_message"]["content"]
+        assert "no_evidence" not in data["assistant_message"]["content"]
     assert len(calls) == 2
     for _, context in calls:
         facts = context["本地搜索结果"][0]

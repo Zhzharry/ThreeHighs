@@ -56,7 +56,7 @@ def run(report):
                 report["confirmed_tokens"] = total
                 print(f"本轮已确认用量合计 {total} Tokens")
             if r.get("provider_status") != "ok":
-                raise SystemExit(r["assistant_message"]["content"].splitlines()[0])
+                raise SystemExit("DeepSeek 调用失败，请查看上方状态。")
             if type(count) is not int or count <= 0:
                 raise SystemExit("未收到有效的 DeepSeek 用量。")
             if r["retrieval"]["mode"] != "deepseek":

@@ -1201,6 +1201,9 @@
 .monitor-sub { font-size:23rpx; margin-top:4rpx; }
 .monitor-more { font-size:26rpx; font-weight:600; }
 
+.meal-planner .row { display: flex; justify-content: space-between; align-items: center; padding: 14rpx 0; font-size: 27rpx; }
+.meal-planner input { width: 220rpx; text-align: right; padding: 12rpx 16rpx; background: #f0f6f5; border-radius: 12rpx; }
+.meal-planner .food-note { display: block; margin: 12rpx 0; }
 .algorithm-line { display:flex; flex-direction:column; gap:6rpx; margin-top:20rpx; border-top:1rpx solid rgba(105,150,147,.25); padding-top:16rpx; font-size:25rpx; line-height:1.55; }
 .algorithm-line text:first-child { font-weight:600; }
 .progress-desc, .nutrition-card .food-note { display:block; overflow-wrap:anywhere; margin-top:10rpx; }

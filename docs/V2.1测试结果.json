@@ -1,0 +1,150 @@
+{
+  "version": "2.1",
+  "base_revision": "bb32d16",
+  "workspace_changes": true,
+  "date_local": "2026-12-29",
+  "stage_runs": {
+    "fuzzy": [
+      {
+        "passed": 169,
+        "seconds": 6.83
+      },
+      {
+        "passed": 169,
+        "seconds": 6.24
+      }
+    ],
+    "strength": [
+      {
+        "passed": 49,
+        "seconds": 4.08
+      },
+      {
+        "passed": 49,
+        "seconds": 4.21
+      }
+    ],
+    "compare": [
+      {
+        "passed": 19,
+        "seconds": 9.24
+      },
+      {
+        "passed": 19,
+        "seconds": 8.45
+      }
+    ],
+    "semantic": [
+      {
+        "passed": 63,
+        "seconds": 7.63
+      },
+      {
+        "passed": 63,
+        "seconds": 6.74
+      }
+    ],
+    "layout": [
+      {
+        "passed": 26,
+        "seconds": 79.74
+      },
+      {
+        "passed": 26,
+        "seconds": 77.88
+      }
+    ],
+    "plan": [
+      {
+        "passed": 14,
+        "seconds": 5.76
+      },
+      {
+        "passed": 14,
+        "seconds": 5.64
+      }
+    ]
+  },
+  "full_runs": [
+    {
+      "passed": 574,
+      "seconds": 118.91
+    },
+    {
+      "passed": 576,
+      "seconds": 122.36
+    },
+    {
+      "passed": 576,
+      "seconds": 121.53
+    }
+  ],
+  "http_contract": [
+    [
+      "PASS 12 concurrent reads after initialization",
+      "API coverage: 102 / 102 method-path pairs"
+    ],
+    [
+      "PASS 12 concurrent reads after initialization",
+      "API coverage: 102 / 102 method-path pairs"
+    ]
+  ],
+  "native_http": [
+    "PASS 177 HTTP 请求，模拟微信登录、授权及页面读写",
+    "PASS 178 HTTP 请求，模拟微信登录、授权及页面读写",
+    "PASS 179 HTTP 请求，模拟微信登录、授权及页面读写"
+  ],
+  "native_final_steps": [
+    "PASS 小程序 AI 输入、195 kcal、授权状态、手动关闭后本地检索、重开会话回读",
+    "PASS 运动历史空列表、7 天范围、记录后动作查询和 30 天重置",
+    "PASS 高位下拉 40 kg × 双侧 × 8 次 × 4 组 = 2560 kg，未完成组已排除",
+    "PASS 化验血脂 TC、TG、LDL-C、HDL-C，保存刷新及重新打开后的历史与趋势",
+    "PASS 成长分析、围度保存、周报训练容量和血脂统计",
+    "PASS 次日预测门槛、单侧力量、配餐草稿确认后保存与回读",
+    "PASS 小程序上传、OCR、页面回填、确认与删除 report.png",
+    "PASS 小程序上传、OCR、页面回填、确认与删除 scanned.pdf",
+    "PASS 小程序上传、OCR、页面回填、确认与删除 mixed.pdf",
+    "PASS Web 30 天成长分析和围度保存回读",
+    "PASS Web 页面函数 HTTP 联调，扫描 PDF 上传、回填、确认、删除、空预测和公开营养问答",
+    "PASS 33 天血糖实测写入、次日回测与贡献、口语化体重查询",
+    "PASS 179 HTTP 请求，模拟微信登录、授权及页面读写"
+  ],
+  "compile": [
+    "PASS 两端动作库一致 46",
+    "PASS JS, JSON, WXML, WXSS pages/daily/index",
+    "PASS JS, JSON, WXML, WXSS pages/fitness/index",
+    "PASS JS, JSON, WXML, WXSS pages/review/index",
+    "PASS JS, JSON, WXML, WXSS pages/monitoring/index",
+    "PASS JS, JSON, WXML, WXSS pages/ai/index",
+    "PASS JS, JSON, WXML, WXSS pages/mine/index",
+    "PASS JS, JSON, WXML, WXSS pages/consent/index",
+    "PASS JS, JSON, WXML, WXSS pages/legal/index",
+    "PASS JS, JSON, WXML, WXSS pages/data-rights/index",
+    "PASS JS, JSON, WXML, WXSS ec-canvas/ec-canvas",
+    "PASS app.wxss"
+  ],
+  "browser_food": [
+    "PASS 390px 配餐草稿、管理后台内容宽 390px，保存后两种刷新断网仅重读、自定义食物七项、米饭 130 kcal/100g、改量、手填 0、模糊确认、多食物，能量 485 → 550 → 缺失",
+    "PASS 1280px 配餐草稿、管理后台内容宽 1280px，保存后两种刷新断网仅重读、自定义食物七项、米饭 130 kcal/100g、改量、手填 0、模糊确认、多食物，能量 485 → 550 → 缺失"
+  ],
+  "browser_full": [
+    [
+      "PASS browser innerWidth=390",
+      "PASS 登录、授权、待办、体征、饮食、保存后断网重试不重写、血脂校正、运动前后血糖差额、体测、4组高位下拉2560kg及历史查询、空预测、扫描件识别与确认、空识别手录确认、AI、资料、撤回、退出、管理员登录与档案脱敏"
+    ],
+    [
+      "PASS browser innerWidth=1262",
+      "PASS 登录、授权、待办、体征、饮食、保存后断网重试不重写、血脂校正、运动前后血糖差额、体测、4组高位下拉2560kg及历史查询、空预测、扫描件识别与确认、空识别手录确认、AI、资料、撤回、退出、管理员登录与档案脱敏"
+    ]
+  ],
+  "model_verification": "BGE ONNX verified (2, 512)",
+  "provider": "mock only",
+  "excluded": [
+    "Docker engine",
+    "production MySQL and Redis",
+    "real device",
+    "live WeChat login",
+    "paid DeepSeek",
+    "clinical validation"
+  ]
+}

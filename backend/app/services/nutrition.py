@@ -6,7 +6,7 @@ import json
 import re
 from collections import defaultdict
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
-from difflib import SequenceMatcher
+from rapidfuzz.fuzz import ratio
 from functools import lru_cache
 from pathlib import Path
 from unicodedata import normalize
@@ -268,7 +268,7 @@ def similarity(q, s):
         return 0
     if len(set(q).intersection(s)) < 2:
         return 0
-    score = SequenceMatcher(None, q, s, autojunk=False).ratio()
+    score = ratio(q, s) / 100.0
     return score if score >= 0.65 else 0
 
 

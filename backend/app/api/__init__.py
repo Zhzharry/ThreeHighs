@@ -61,6 +61,7 @@ from .reports.resources import (
     ReportUploadResource,
 )
 
+from .nutrition.optimizer import OptimizerResource
 from .nutrition.resources import NutritionResource
 from .fitness.resources import register as register_fitness
 from .fitness.training import register as register_training
@@ -68,6 +69,7 @@ from .monitoring.resources import register as register_monitoring
 
 from .fitness.progress import ProgressResource, PhotoResource
 from .monitoring.review import ReviewResource
+from .daily.advanced import CompareResource
 from .daily.summary import SummaryResource
 from .nutrition.smart import ParseResource, LabelResource, TemplatesResource
 from .mine.account import AccountResource
@@ -86,6 +88,7 @@ api.add_resource(HealthResource, "/health")
 api.add_resource(ParseResource, "/nutrition/parse")
 api.add_resource(LabelResource, "/nutrition/label")
 api.add_resource(TemplatesResource, "/nutrition/templates")
+api.add_resource(OptimizerResource, "/nutrition/optimize")
 api.add_resource(NutritionResource, "/nutrition/resolve")
 
 api.add_resource(WechatLoginResource, "/auth/wechat-login")
@@ -106,6 +109,7 @@ api.add_resource(DailyTaskTemplateCurrentResource, "/daily-task-templates/curren
 api.add_resource(DailyMealsResource, "/daily-records/<int:record_id>/meals")
 api.add_resource(MealResource, "/meals/<int:meal_id>")
 api.add_resource(VitalsTrendResource, "/trends/vitals")
+api.add_resource(CompareResource, "/predictions/compare")
 api.add_resource(VitalsPredictionResource, "/predictions/vitals")
 api.add_resource(AlertsResource, "/alerts")
 api.add_resource(AlertReadResource, "/alerts/<int:alert_id>/read")

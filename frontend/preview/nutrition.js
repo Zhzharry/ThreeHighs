@@ -83,7 +83,15 @@ const foodEditor = (() => {
       <div class="row"><h2>饮食记录</h2><small>当日已保存 · ${meals.length} 餐 / ${foods.length} 项食物</small></div>
       ${summary(foods,meals.some(m => !m.foods.length))}
       <small>总糖包括食物本身的糖。盐为钠换算的食盐当量。缺项不计入小计。</small>
-      <details><summary>一句话记餐 · 收藏套餐 · 包装营养表</summary>
+      <details><summary>目标配餐 · 一句话记餐 · 收藏套餐 · 包装营养表</summary>
+        <form id="planMeal"><h3>按营养目标配一餐</h3><small>至少选两种，按住 Ctrl 多选。每种 20 至 300 克，不含另加的油盐。热量允许偏差 5%。</small>
+          <label>食材<select name="ingredient" multiple size="8" required>
+            <option value="169757">米饭（熟）</option><option value="170379">西兰花（生）</option><option value="171077">鸡胸肉（生）</option><option value="173424">水煮鸡蛋</option><option value="172476">普通豆腐</option><option value="168482">红薯（生）</option><option value="171688">苹果（带皮）</option><option value="173944">香蕉</option>
+          </select></label>
+          <label>热量目标 kcal<input type="number" required name="calories" min="1"></label>
+          <label>最低蛋白质 g<input type="number" required name="protein_g" min="0" step=".1"></label>
+          <label>最高食盐 g<input type="number" required name="salt" min="0" step=".01"></label>
+          ${submit("生成配餐草稿")}</form>
         <form id="parseMeal"><label>饮食描述<input name="text" required placeholder="早餐两个鸡蛋、150克米饭"></label>${submit("生成草稿")}</form>
         <form id="labelMeal"><label>食用量（与标签同单位，克或毫升）<input type="number" name="serving" min="0.01" max="5000" step="0.01" placeholder="100"></label><label>每100克或100毫升单列标签<input type="file" name="file" required accept="image/*"></label>${submit("识别营养表")}</form>
         <small>识别时按食用量换算。请核对标签单位，之后修改份量时需同步调整手填的营养值。</small>

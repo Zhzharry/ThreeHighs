@@ -48,7 +48,10 @@ services:
       args:
         BASE_REGISTRY: ${DOCKER_BASE_REGISTRY:-docker.io/library}
         INSTALL_OCR: ${INSTALL_OCR:-true}
+        INSTALL_INTELLIGENCE: ${INSTALL_INTELLIGENCE:-true}
     environment:
+      ENABLE_SEMANTIC: "${ENABLE_SEMANTIC:-1}"
+      ENABLE_TABLE_OCR: "${ENABLE_TABLE_OCR:-1}"
       TZ: Asia/Shanghai
       DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
       DEEPSEEK_MODEL: ${DEEPSEEK_MODEL:-deepseek-flash}
@@ -90,6 +93,7 @@ services:
       - "127.0.0.1:${API_HOST_PORT:-5000}:5000"
     volumes:
       - uploads-data:/app/storage/uploads
+      - ./backend/storage/models:/app/storage/models:ro
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5000/api/v1/health', timeout=3)"]
       interval: 10s

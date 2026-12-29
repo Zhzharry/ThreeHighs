@@ -184,6 +184,22 @@ async function testFallback() {
 }
 
 async function run(){
+  let horizon
+  api.getVitalsPrediction=async days=>{
+    horizon=days
+    return {code:0,data:{predictions:[
+      {date:"2027-01-01",systolic_pressure:129,diastolic_pressure:88,fasting_glucose:6.7,postprandial_glucose:9.1},
+      {date:"2027-01-02",systolic_pressure:129,diastolic_pressure:88,fasting_glucose:6.7,postprandial_glucose:9.1}
+    ]}}
+  }
+  await page.loadPredictionData()
+  assert.equal(horizon,1)
+  assert.deepEqual(page.data.records.predictionList,[{date:"2027-01-01",bp:"129/88",glucose:"6.7",post:"9.1"}])
+  api.getVitalsPrediction=async()=>({code:0,data:{predictions:[],explanation:"暂无可预测指标"}})
+  await page.loadPredictionData()
+  assert.equal(page.data.records.predictionList.length,0)
+  assert.equal(page.data.predictionNote,"暂无可预测指标")
+  console.log("PASS 明日预测只请求一天，兼容旧多行数据，空结果清理")
   const month = calendarGrid("2028-02",{"2028-02-29":{has_record:true,has_alert:true}})
   assert.equal(month.length,42)
   assert.equal(month[0].date,"2028-01-31")
