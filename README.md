@@ -17,6 +17,21 @@ py -3.12 -m venv .venv
 
 首次准备从固定修订下载模型并校验 SHA-256，后续可加 --offline 离线校验和重新导出。常规启动无需重复导出。Docker Compose 使用相同模型目录的只读挂载，先在宿主机准备模型，再执行 docker compose up -d --build。可设置 ENABLE_SEMANTIC=0 或 ENABLE_TABLE_OCR=0 单独禁用语义检索或表格复核。模型缺失时保留关键词查询与原 OCR。模型权重、密钥和用户数据不进 Git。
 
+### 恢复模拟月报数据库
+
+[下载 SQLite 副本及两份模拟 PDF](demo/month-preview.zip) · [恢复脚本](tools/restore_month.py)
+
+副本包含 2026-11-28 至 2026-12-29 的 32 天虚构记录、120 餐、22 次训练、8 个演示会话和 2 份体检报告。登录日志、设备路径和密钥不在副本中。请仅在独立测试环境使用。
+
+在新克隆的项目根目录执行以下命令。恢复只使用 Python 标准库，预览需先安装项目后端依赖。
+
+```powershell
+python tools/restore_month.py
+python tools/local_algorithms.py --month
+```
+
+恢复脚本会校验副本和报告，自动修正 PDF 路径。已有 `backend/storage/month-preview` 时会停止并保留原数据。启动后打开 [月报预览](http://127.0.0.1:46813/)，在日历选择上述日期。直接运行原月报启动脚本而未恢复副本时，空环境会按当前日期生成新数据。
+
 ### 预览与原有 V2.0 资料
 
 [测试报告](docs/V2.0测试报告.md) · [使用与算法说明](docs/V2.0使用与算法说明.md) · [设计说明](docs/软著/软件设计说明书V2.0.md) · [102 个接口组合](docs/接口路由清单.md) · [29 张表](docs/数据表清单.md) · [复测脚本](tools/run-v20.ps1)
